@@ -5,10 +5,10 @@ _Maintained by the Conductor. Agents update this every cycle._
 **Phase:** Post-build polish / awaiting real-device user test (12+ polish rounds done; latest commit "Match the Tonight greeting's question to the time of day")   **Tracker status:** Review
 
 ## Today's Goals
-_Set by the Conductor 2026-11-22 07:00._
-- Day 7 waiting on the owner's Android re-test (docs/ANDROID-RETEST.md). No polish passes until feedback arrives.
-- One cycle only (the first after 09:00): check the Scheduled Health Check runs since 11-20 11:02Z and Pages 200. Log one line (the last log was 11-20). If a run failed, root-cause it and fix only clear breakages.
-- On relayed feedback: triage via docs/FEEDBACK-TRIAGE.md, fix the top 1-2 items, run tests, push, and verify live once. All other cycles exit with no log line.
+_Set by the Conductor 2026-11-24 07:20._
+- Health check in the first cycle after 09:00 (it's due today): Scheduled Health Check runs since 11-22 10:52Z, plus Pages 200. Log one line. The next check is Thu 11-26.
+- On relayed Android re-test feedback: triage via docs/FEEDBACK-TRIAGE.md, fix the top 1-2 items, run tests, push, and verify live once.
+- Day 9 without the re-test. Every other cycle reads DECISIONS.md only and exits with no log line. If there's no re-test by Sun 11-29, the Conductor proposes Paused.
 
 ## Next Steps
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
@@ -20,6 +20,7 @@ _Set by the Conductor 2026-11-22 07:00._
 - [x] (2026-11-15) Android pass 3: Tonight/Scan/You at 360/412/360@200%: only defect was You-tab budget row overflowing 7px at 200% font; fixed (flex-wrap). 0 h-scroll, 0 small targets everywhere; tests pass. Screenshots ~/.dev-browser/tmp/android/p3{before,after}-*.png; script output/android-capture3.js.
 - [x] (2026-11-15) Live Pages serves pass 3 css (deploy success, diff identical). Conductor to relay https://eshcharb-dot.github.io/somm/ + screenshots ~/.dev-browser/tmp/android/{p3before,p3after}-*.png to owner for re-test.
 - [ ] Await owner Android re-test feedback; triage via docs/FEEDBACK-TRIAGE.md.
+- [ ] (2026-11-23, Conductor) Health check every other day only (next Tue 11-24). If there's still no re-test by Sun 11-29, the Conductor proposes setting PR-002 to Paused until the owner tests.
 - [x] (2026-11-15) Audited PWA Android basics: viewport-fit=cover, 10 safe-area rules, theme-color, standalone manifest, maskable icon all present; nothing to fix.
 - [x] (2026-11-16) Dark/reduced-motion check 360/412: app is light-only (no dark theme; 0 h-scroll in dark emulation); added <meta color-scheme=light> to stop Chrome forced-dark, reduced-motion now stops typing dots + slows spinner; tests 27/27; pushed 69e9764, live verified. Screenshots ~/.dev-browser/tmp/android/p4-*; script output/android-capture4.js.
 - [ ] (2026-11-13) Read prod KV feedback/ratings: BLOCKED, `vercel env pull` returns KV vars empty (sensitive) and the backend has no read endpoint -> Q-PR002-008.
@@ -68,6 +69,7 @@ _Set by the Conductor 2026-11-22 07:00._
 - [x] Q-PR002-008 (low): Agents can't read prod KV feedback (Vercel sensitive env vars pull empty). Options: (a) you relay feedback after the phone test, (b) I add a token-guarded read-only GET /api/admin/feedback using SOMM_TOKEN and deploy. Recommend (a) until real testers exist.
 
 ## Run Log
+- 2026-11-24 11:05 — Health check: 12 runs since 11-20 all success (latest 11-24 05:14Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Thu 11-26.
 - 2026-11-22 15:05 — Health check: 7 runs since 11-20 11:02Z all success (latest 11-22 10:52Z), Pages 200; waiting on owner Android re-test.
 - 2026-11-20 15:31 — Health check: 8 runs since 11-18 03:24Z, all success (latest 11-20 11:02Z; GitHub schedule is sparse, fewer than hourly), Pages 200; waiting on owner Android re-test.
 - 2026-11-18 07:05 — Health check green (10/10 since 11-15, last 24h all success), Pages 200; waiting on owner Android re-test.

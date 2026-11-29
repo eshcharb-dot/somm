@@ -100,16 +100,28 @@ function deleteMyData() {
   });
 }
 
+// Reports sent (or being sent) since the app was opened. The backend only takes a few a day, so
+// one failure repeating on every tap must not use them up and hide the others.
+const _reported = new Set();
+
 // Write-only error visibility; must never throw or block the UI.
 async function logError(source, context, err) {
   if (err && err.expected) return;
+  let key;
   try {
-    const msg = String((err && err.message) || err || "unknown error").slice(0, 1000);
+    const message = `[${source}] ${String((err && err.message) || err || "unknown error").slice(0, 1000)}`;
+    key = JSON.stringify([context, message]);
+    if (_reported.has(key)) return;
+    _reported.add(key);
     await _api("POST", "/api/feedback", {
-      kind: "error", message: `[${source}] ${msg}`, context: context || null,
+      kind: "error", message, context: context || null,
       url: typeof location !== "undefined" ? location.href : null,
     });
-  } catch (e) { /* never let error logging itself break the app */ }
+  } catch (e) {
+    // Offline or server trouble: let the next occurrence try again. A refusal (4xx) would only
+    // repeat. Never let error logging itself break the app.
+    if (!e.status || e.status >= 500) _reported.delete(key);
+  }
 }
 
 // Typed feedback is kept on this device until it gets through. `slot` is the form it was typed

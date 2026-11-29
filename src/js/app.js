@@ -49,11 +49,17 @@ function storedList(key, isValid) {
   } catch (e) { return []; }
 }
 function loadChat() {
-  state.chat = storedList(CHAT_KEY, (m) => typeof m.role === "string").map((m) => ({
-    ...m,
-    text: typeof m.text === "string" ? m.text : "",
-    cards: Array.isArray(m.cards) ? m.cards.filter((c) => c && typeof c === "object") : undefined,
-  }));
+  state.chat = storedList(CHAT_KEY, (m) => typeof m.role === "string").map((m) => {
+    const msg = { ...m, text: typeof m.text === "string" ? m.text : "", cards: undefined };
+    if (!Array.isArray(m.cards)) return msg;
+    // Ratings are stored by card position, so they move up with the cards if one is dropped.
+    const kept = m.cards.map((c, i) => ({ card: SommAI.normalizeWineCard(c), done: m.rated && m.rated[i] }))
+      .filter((k) => k.card);
+    msg.cards = kept.map((k) => k.card);
+    msg.rated = {};
+    kept.forEach((k, i) => { if (k.done) msg.rated[i] = k.done; });
+    return msg;
+  });
 }
 function saveChat() {
   // Persist without heavy image data beyond the last 2 photos. Retry metadata (retryText/

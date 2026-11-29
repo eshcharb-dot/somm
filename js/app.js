@@ -83,6 +83,7 @@ window.addEventListener("unhandledrejection", (e) => {
 
 document.addEventListener("DOMContentLoaded", async () => {
   loadChat();
+  restoreAfterUpdate();
   SommAI.initFxRates(); // non-blocking — rates cached for prompt injection
   window.addEventListener("online", () => SommAI.initFxRates());
   // Ratings made without a connection are sent once there is one again.
@@ -106,6 +107,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 // old version even once the new worker has taken over. Reload if the user hasn't done anything
 // yet; otherwise offer a button, so typed text or a pending reply is never thrown away.
 const AUTO_RELOAD_KEY = "somm.autoReloadAt";
+const RESUME_KEY = "somm.resumeAfterUpdate";
+
+// The reload onto a new version should come back to the tab and chat mode that were open.
+function reloadForUpdate() {
+  sessionStorage.setItem(RESUME_KEY, JSON.stringify({ tab: state.tab, chatMode: state.chatMode }));
+  location.reload();
+}
+
+// Read once: any later reload starts on the usual tab.
+function restoreAfterUpdate() {
+  const saved = sessionStorage.getItem(RESUME_KEY);
+  if (!saved) return;
+  sessionStorage.removeItem(RESUME_KEY);
+  const { tab, chatMode } = JSON.parse(saved);
+  state.tab = tab;
+  state.chatMode = chatMode;
+}
 
 function bindAppUpdates() {
   if (!("serviceWorker" in navigator)) return;
@@ -123,9 +141,9 @@ function bindAppUpdates() {
     const recent = Date.now() - Number(sessionStorage.getItem(AUTO_RELOAD_KEY)) < 60000;
     if (touched || recent) { $("#update-bar").hidden = false; return; }
     sessionStorage.setItem(AUTO_RELOAD_KEY, String(Date.now()));
-    location.reload();
+    reloadForUpdate();
   });
-  $("#update-now").addEventListener("click", () => { if (!veraIsBusy()) location.reload(); });
+  $("#update-now").addEventListener("click", () => { if (!veraIsBusy()) reloadForUpdate(); });
   $("#update-later").addEventListener("click", () => { $("#update-bar").hidden = true; });
 
   sw.register("/somm/sw.js").then((reg) => {

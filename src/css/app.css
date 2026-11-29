@@ -677,6 +677,9 @@ textarea:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--claret); outline-offset: 2px;
 }
 
+/* script-focused containers on the scan result: not controls, so no ring */
+#screen-scan-result:focus, #screen-scan-result [tabindex="-1"]:focus { outline: none; }
+
 /* ---------- wider screens ---------- */
 @media (min-width: 700px) {
   .container { max-width: 640px; }

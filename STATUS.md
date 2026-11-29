@@ -21,7 +21,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [x] (2026-11-29) A reply cut off mid wine card no longer shows raw `<wine>{...`: unclosed tail hidden; a reply with nothing left says it got cut off. Tests 31/31, CI + Pages green, c1bd8ab checked on the live site with a stubbed AI reply (both cases, no page errors).
 - [x] (2026-11-29) Follow-ups now work: earlier wine cards go back to the model as the original <wine> blocks (full JSON rather than a name list, so Vera has no new shorthand to imitate; adds some input tokens). 7910286.
 - [x] (2026-11-29) Error bubbles are no longer sent to the model, and retrying an older failure sends history up to that question. Frontend tests 35/35, CI + Pages green, live ai.js/app.js match source, stubbed-AI browser check on live passed (no paid calls; real reply quality not compared).
-- [ ] sw.js install uses cache.addAll, which can fill the new cache from the browser's HTTP cache (Pages max-age=600) and then serve stale files cache-first until the next deploy (inferred from code, not reproduced): precache with new Request(url, {cache: "reload"}), test, push, verify live.
+- [x] (2026-11-29) sw.js precache now fetches with cache: "reload". Reproduced first on a local max-age=600 server (new cache held the old css), fixed run holds the new one; tests 35/35, CI + Pages green, 38b3c53 live: new cache with 11 files, no page errors.
 - [ ] Health check Mon 11-30 or later (Scheduled Health Check runs, Pages 200), only if PR-002 stays active.
 - [x] (2026-11-29) Closed AI budget bypasses on prod: negative maxTokens credited the budget, maxTokens:1 was near-free, any model and ~10MB prompts accepted. Now: output clamp, 1500 min charge, model allowlist, 40k-char / 2-image input caps (owner daily budgets unchanged). Tests 38/38 + 27/27, CI green, live 4479c20 verified, smoke 4/4. Note: every push to main auto-deploys the backend (Vercel Git integration).
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
@@ -83,6 +83,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 13:18 — Service worker precache no longer picks up stale files from the browser HTTP cache; reproduced and verified locally, tests 35/35, 38b3c53 live on Pages.
 - 2026-11-29 13:12 — Chat history now includes earlier wine cards and skips error bubbles; tests 35/35, 7910286 live, checked on Pages with a stubbed AI.
 - 2026-11-29 13:05 — Cut-off wine cards no longer show raw JSON in chat; tests 31/31, c1bd8ab live, checked on Pages with a stubbed reply.
 - 2026-11-29 12:30 — Turned Sonnet 5 thinking off for text chat (was on by default) and dropped Groq from the privacy page; tests 31/31 + 29/29, 6522632 live, smoke 4/4.
@@ -92,4 +93,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 12:18 — Capped chat/tonight/feedback text field lengths; tests 27/27, browser paste check, deployed 690b4c5 and verified live.
 - 2026-11-29 12:14 — Backend npm audit fix (0 vulnerabilities, lockfile only), tests 38/38, CI green, deploy 058621b live, smoke 4/4, Pages 200.
 - 2026-11-29 12:08 — Fixed and deployed AI budget bypasses (maxTokens, model, input size); tests green, live verified. One verification request hit the old deployment during rollover and billed ~80k Opus input tokens (about $0.40). Added Q-PR002-009.
-- 2026-11-29 12:05 — Overdue 11-28 health check: 9 runs since 11-26 13:46Z all success (latest 11-29 03:34Z), Pages 200; no re-test in DECISIONS.md, so the Paused-proposal condition is met.

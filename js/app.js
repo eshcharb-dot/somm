@@ -443,8 +443,7 @@ function bindRateButtons(el, wine, context) {
     const rating = btn.dataset.r;
     const snapshot = JSON.stringify(state.profile);
     SommProfile.learnFromRating(state.profile, wine, rating, context);
-    const dbRating = rating === "love" ? "loved" : rating === "ok" ? "fine" : "skip";
-    SommDB.saveRating(wine, dbRating, context);
+    SommDB.saveRating(wine, rating, context);
     SommDB.saveProfile(state.profile, state.settings);
     const actions = $(".wc-actions", el);
     actions.innerHTML = `<span class="rated">${
@@ -939,13 +938,15 @@ function closeScanResultScreen() {
 
 function openScanInChat(img, mode, topPick) {
   closeScanResultScreen();
-  state.pendingImage = img;
+  const image = SommAI.imageForChat(img, mode);
+  state.pendingImage = image;
   state.chatMode = { bottle: "store", shelf: "store", list: "restaurant", menu: "restaurant" }[mode] || "chat";
   switchTab("vera");
   const msg = topPick
     ? `Let's go deeper on ${topPick.name} — what else should I know?`
     : { bottle: "Here's a bottle — what is it, and is it for me?", shelf: "Here's the shelf. What should I grab?", list: "Here's the wine list. What should I order?", menu: "Here's the menu. What wine do I pair?" }[mode];
-  sendToVera(msg, img);
+  // The generic openers ("Here's the shelf") make no sense once the photo is gone.
+  if (image || topPick) sendToVera(msg, image);
 }
 
 // ============================== VERA CHAT ==============================

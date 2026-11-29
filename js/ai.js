@@ -215,6 +215,15 @@ function historyForModel(chat, image, imageNote) {
   });
 }
 
+// The photo to send along when a scan moves into chat. A scan re-opened from "Recent scans" has
+// no b64, only the display dataUrl (older entries not even that): rebuild it, or return null so
+// no empty image block is sent (the API rejects those).
+function imageForChat(img, mode) {
+  if (img.b64) return img;
+  const m = /^data:(image\/[a-z+.-]+);base64,(.+)$/.exec(img.dataUrl || "");
+  return m ? { b64: m[2], mediaType: m[1], dataUrl: img.dataUrl, scanMode: mode } : null;
+}
+
 // Downscale + JPEG-encode an image File for the vision API. Returns {b64, mediaType}.
 function prepareImage(file, maxEdge) {
   maxEdge = maxEdge || 1568;
@@ -414,4 +423,4 @@ function convertToEUR(amount, currency) {
 
 function getFxRates() { return _fxCache.rates; }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, prepareImage, convertFromEUR, convertToEUR, getFxRates };
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, convertFromEUR, convertToEUR, getFxRates };

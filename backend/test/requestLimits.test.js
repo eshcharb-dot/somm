@@ -14,9 +14,11 @@ const fetchPath = require.resolve("node-fetch");
 const realFetch = require(fetchPath);
 const forwarded = [];
 let providerError = null; // set to make the fake Anthropic API fail
+let providerReply = null; // set to a function to replace the fake Anthropic reply altogether
 require.cache[fetchPath].exports = (url, opts) => {
   if (!String(url).startsWith("https://api.anthropic.com/")) return realFetch(url, opts);
   forwarded.push(JSON.parse(opts.body));
+  if (providerReply) return providerReply();
   if (providerError) {
     return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: { message: providerError } }) });
   }
@@ -39,7 +41,7 @@ async function withServer(fn) {
     .filter(([k]) => k.startsWith("somm:daybudget:"))
     .reduce((sum, [, v]) => sum + v, 0);
   forwarded.length = 0;
-  try { await fn({ post, charged }); }
+  try { await fn({ post, charged, upstash }); }
   finally { await closeServer(server); await closeServer(upstash.server); }
 }
 
@@ -127,6 +129,63 @@ test("a provider failure returns a generic 500, with the detail only in the logs
     console.error = realError;
     providerError = null;
   }
+}));
+
+// Runs fn with the provider replaced by `reply`, and returns what the server logged.
+async function whileProvider(reply, fn) {
+  const logged = [];
+  const { warn, error } = console;
+  console.warn = console.error = (...args) => logged.push(args.join(" "));
+  providerReply = reply;
+  try { await fn(); }
+  finally { providerReply = null; Object.assign(console, { warn, error }); }
+  return logged;
+}
+const errorReply = (status) => async () => ({ ok: false, status, json: async () => ({ error: { message: "nope" } }) });
+
+test("an outage with retries does not use up the daily budget", () => withServer(async ({ post, charged }) => {
+  await post({ messages: hello });
+  await whileProvider(errorReply(529), async () => {
+    // 30 x 4096 is more than the whole day's 100,000
+    for (let i = 0; i < 30; i++) assert.equal((await post({ messages: hello, maxTokens: 4096 })).status, 500);
+  });
+  assert.equal(charged(), 1500); // only the answered call
+  assert.equal((await post({ messages: hello })).status, 200);
+}));
+
+test("provider-side error replies are not charged, even without a JSON body", () => withServer(async ({ post, charged }) => {
+  const htmlPage = async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError("<html>"); } });
+  const logged = await whileProvider(htmlPage, () => post({ messages: hello }));
+  assert.ok(logged.some((l) => l.includes("Claude API error 502")));
+  for (const status of [401, 403, 429, 500, 504]) await whileProvider(errorReply(status), () => post({ messages: hello }));
+  assert.equal(charged(), 0);
+}));
+
+test("failures the caller can provoke, or the provider may have billed, stay charged", () => withServer(async ({ post, charged }) => {
+  const failures = [
+    errorReply(400),
+    errorReply(413),
+    () => Promise.reject(new Error("socket hang up")),
+    async () => ({ ok: true, json: async () => { throw new SyntaxError("cut off"); } }),
+  ];
+  for (const reply of failures) {
+    await whileProvider(reply, async () => assert.equal((await post({ messages: hello })).status, 500));
+  }
+  assert.equal(charged(), failures.length * 1500);
+}));
+
+test("a refund that fails is logged and the caller still gets the generic error", () => withServer(async ({ post, upstash }) => {
+  const loseStoreThenFail = async () => {
+    upstash.server.closeAllConnections();
+    await new Promise((r) => upstash.server.close(r));
+    return errorReply(529)();
+  };
+  const logged = await whileProvider(loseStoreThenFail, async () => {
+    const res = await post({ messages: hello });
+    assert.equal(res.status, 500);
+    assert.match((await res.json()).error, /Vera couldn't answer/);
+  });
+  assert.ok(logged.some((l) => l.startsWith("daily budget refund failed")));
 }));
 
 test("Sonnet 5 chat turns are sent with thinking off, so the whole token cap goes to the reply", () => withServer(async ({ post }) => {

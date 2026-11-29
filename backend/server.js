@@ -115,15 +115,17 @@ async function checkRateLimit(id) {
 
 function todayKeyUTC() { return new Date().toISOString().slice(0, 10); }
 
-// Same availability semantics as checkRateLimit — see its comment.
+// Same availability semantics as checkRateLimit — see its comment. A recorded charge comes with
+// refund(), which takes it back from the same day's counter in the same store.
 async function checkDailyBudget(id, tokens, cap) {
   const key = `somm:daybudget:${id}:${todayKeyUTC()}`;
   if (HAS_DURABLE_STORE) {
     try {
       // 26h TTL (not 24h) gives slack for the key to still be readable near UTC midnight
       // across instances/clock skew, without meaningfully extending the enforced window.
-      const total = await upstashIncrBy(key, tokens, 26 * 60 * 60);
-      return { ok: total <= cap, reason: "exceeded" };
+      const add = (n) => upstashIncrBy(key, n, 26 * 60 * 60);
+      const total = await add(tokens);
+      return { ok: total <= cap, reason: "exceeded", refund: () => add(-tokens) };
     } catch (e) {
       console.warn("Upstash daily budget check failed:", e.message);
       if (IS_SERVERLESS) return { ok: false, reason: "unavailable" };
@@ -133,7 +135,8 @@ async function checkDailyBudget(id, tokens, cap) {
   }
   const total = (dailyBudgets.get(key) || 0) + tokens;
   dailyBudgets.set(key, total);
-  return { ok: total <= cap, reason: "exceeded" };
+  const refund = () => dailyBudgets.set(key, dailyBudgets.get(key) - tokens);
+  return { ok: total <= cap, reason: "exceeded", refund };
 }
 
 // What the AI calls actually used, totalled per UTC day and model, so real spend (and abuse) can be
@@ -263,11 +266,32 @@ app.post("/api/ai", async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error("AI error:", err.message);
+    // An outage plus retries must not use up the network's day.
+    if (isUnbilledFailure(err.status)) {
+      try {
+        await budget.refund();
+      } catch (e) {
+        console.warn("daily budget refund failed:", e.message);
+      }
+    }
     // Detail stays in the logs: provider error text can expose account state (credit balance,
     // key problems, model ids) to anyone holding the public client token.
     res.status(500).json({ error: "Vera couldn't answer just now — try again in a minute." });
   }
 });
+
+// Provider error replies that the caller didn't cause and that produced nothing to bill. Everything
+// else stays charged: a 400 can be provoked by the request body, and after a dropped connection
+// (no status) the provider may still have done the work.
+function isUnbilledFailure(status) {
+  return status === 401 || status === 403 || status === 429 || status >= 500;
+}
+
+// Keeps the HTTP status, also when the error body isn't JSON (e.g. a gateway's HTML page).
+async function providerError(name, res) {
+  const body = await res.json().catch(() => null);
+  return Object.assign(new Error(body?.error?.message || `${name} API error ${res.status}`), { status: res.status });
+}
 
 async function callClaude(messages, system, model, maxTokens) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -289,10 +313,7 @@ async function callClaude(messages, system, model, maxTokens) {
     }),
   });
 
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error?.message || `Claude API error ${res.status}`);
-  }
+  if (!res.ok) throw await providerError("Claude", res);
 
   const data = await res.json();
   const text = (data.content || [])
@@ -317,10 +338,7 @@ async function callGroq(messages, system, model, maxTokens) {
     }),
   });
 
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error?.message || `Groq API error ${res.status}`);
-  }
+  if (!res.ok) throw await providerError("Groq", res);
 
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content || "";

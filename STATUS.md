@@ -11,6 +11,11 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
+- [ ] Backend `npm audit fix` (proxy-addr critical: likely not reachable since trust proxy is a hop count; body-parser high; qs moderate); run tests, push, verify live.
+- [ ] Add maxlength=2000 to #chat-input so a very long paste cannot hit the 40k-char server cap and linger in chat history.
+- [ ] Remove the push trigger from deploy-backend.yml (fails on every push; Vercel Git integration already deploys prod; Q-PR002-005 = b).
+- [ ] /api/ai 500s return the raw provider error text; send a generic message and keep detail in logs.
+- [x] (2026-11-29) Closed AI budget bypasses on prod: negative maxTokens credited the budget, maxTokens:1 was near-free, any model and ~10MB prompts accepted. Now: output clamp, 1500 min charge, model allowlist, 40k-char / 2-image input caps (owner daily budgets unchanged). Tests 38/38 + 27/27, CI green, live 4479c20 verified, smoke 4/4. Note: every push to main auto-deploys the backend (Vercel Git integration).
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
 - [x] (2026-11-17) docs/ANDROID-RETEST.md written: link + 5 changes + before/after paths + 3-line reply template. Conductor to relay to owner.
 - [x] (2026-11-15) Android UI pass 1: fixed Vera tab double-padding/ragged right edge + page scroll, 44px tap targets (chips, starters, budget inputs, Find online), min 11px mono labels; 360x800 & 412x915 show 0 h-scroll, 0 small targets; tests 27/27; pushed (Pages auto-deploys). Screenshots in ~/.dev-browser/tmp/android/{before,after}-*.png; capture script output/android-capture.js.
@@ -52,8 +57,6 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] (in progress, Android UI feedback 2026-11-15) Triage test feedback into prompt/UX fixes and iterate on Vera prompts (after owner feedback)
 
 ## Blockers
-- (Vercel MCP 403 note is obsolete; Vercel CLI works.)
-- Vercel MCP returns 403 for team menugenieai-9885s-projects (owner must approve authorize_team_access) so env vars/deploy logs are unreadable; GitHub Actions logs expired (410). Prod /api/ai fix needs owner (Q-PR002-002).
 - Real-device user test and feedback require the owner (no agent access to a phone).
 
 ## Open Questions
@@ -69,8 +72,10 @@ _Set by the Conductor 2026-11-27 07:00._
 
 - [x] Q-PR002-007 (low): Scheduled Health Check was auto-disabled by GitHub (inactivity); re-enabling runs hourly incl. one real /api/ai call (a few hundred tokens/hr). Options: (a) leave disabled until after the beta, (b) re-enable via `gh workflow enable` during the beta. Recommend (a) — smoke-test.js can be run by hand.
 - [x] Q-PR002-008 (low): Agents can't read prod KV feedback (Vercel sensitive env vars pull empty). Options: (a) you relay feedback after the phone test, (b) I add a token-guarded read-only GET /api/admin/feedback using SOMM_TOKEN and deploy. Recommend (a) until real testers exist.
+- [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 12:08 — Fixed and deployed AI budget bypasses (maxTokens, model, input size); tests green, live verified. One verification request hit the old deployment during rollover and billed ~80k Opus input tokens (about $0.40). Added Q-PR002-009.
 - 2026-11-29 12:05 — Overdue 11-28 health check: 9 runs since 11-26 13:46Z all success (latest 11-29 03:34Z), Pages 200; no re-test in DECISIONS.md, so the Paused-proposal condition is met.
 - 2026-11-26 14:05 — Health check: 6 runs since 11-24 05:14Z all success (latest 11-26 03:59Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Sat 11-28.
 - 2026-11-24 11:05 — Health check: 12 runs since 11-20 all success (latest 11-24 05:14Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Thu 11-26.
@@ -80,4 +85,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-17 09:05 — Wrote docs/ANDROID-RETEST.md (link, 5 changes with screenshot paths, reply template); Pages 200; waiting on owner re-test.
 - 2026-11-17 02:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.
 - 2026-11-16 19:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.
-- 2026-11-16 12:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Today's Goals done; waiting on owner Android re-test.

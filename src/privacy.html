@@ -44,7 +44,12 @@
       you were on) is stored on our backend (Upstash Redis) under that random ID — not tied to your
       name or email. A rating made while offline waits on your device and is sent once you're
       back online. Feedback you've typed but not sent stays on your device until it goes through.
-      Your taste profile and chat history stay on your device.</li>
+      We keep the newest 500 ratings per ID, and they expire 180 days after the last one. Your
+      taste profile and chat history are not saved on our backend (see below for what is sent to
+      get a reply).</li>
+    <li><strong>Automatic error reports:</strong> when something fails in the app, it sends a short
+      report on its own: the error message, where it happened, the page address and your random ID.
+      We keep a limited number of the newest reports.</li>
     <li><strong>Photos:</strong> when you scan a bottle, shelf, wine list or menu, the photo is
       sent to our backend and forwarded to Anthropic's Claude API for analysis. Photos are never
       stored on our servers; your recent scans (including the photo) are kept on your device
@@ -53,6 +58,14 @@
     <li><strong>Chat messages:</strong> sent to our backend, which proxies them to Claude
       to generate Vera's replies. Backend request logs may briefly contain message text
       for debugging/abuse-prevention purposes.</li>
+    <li><strong>Sent with each question or scan:</strong> a summary of your taste profile
+      (experience level, taste and wine-type preferences, budget, dislikes and recent ratings),
+      your currency and, in chat, your latest messages, so Vera can answer for you. The name you
+      enter in the app is not part of that summary.</li>
+    <li><strong>IP address:</strong> used to enforce usage limits; those counters expire after
+      about a day. Our hosting providers may also log it.</li>
+    <li><strong>Other services:</strong> your browser loads fonts from Google Fonts and exchange
+      rates from Frankfurter, so those services see your IP address.</li>
   </ul>
 
   <h2>What we don't do</h2>
@@ -64,9 +77,12 @@
   <h2>Your controls</h2>
   <ul>
     <li><strong>Export</strong> your profile as JSON any time from the You tab.</li>
-    <li><strong>Reset</strong> everything stored locally on this device from the You tab.</li>
+    <li><strong>Reset</strong> your profile, journal, chats, scans and settings on this device
+      from the You tab. The random ID stays, so the delete button below still reaches ratings you
+      sent earlier.</li>
     <li><strong>Delete your cloud data</strong> (the ratings stored under this device's random ID, plus any still waiting to be sent)
-      permanently from the You tab. Submitted feedback messages are kept for product improvement.</li>
+      permanently from the You tab. Submitted feedback messages and error reports are not removed by
+      that button; they are kept to improve the app.</li>
   </ul>
 
   <h2>Terms</h2>

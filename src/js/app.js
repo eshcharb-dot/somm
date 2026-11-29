@@ -1445,7 +1445,7 @@ function renderYou() {
       <span class="j-date">${new Date(h.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
     </div>`).join("");
 
-  const authSection = `<p class="privacy-note">No account needed. Your chat and taste profile stay on this device. Ratings and feedback you send are stored anonymously and can be deleted below.</p>`;
+  const authSection = `<p class="privacy-note">No account needed. Your chat and taste profile are saved on this device; what Vera needs to answer is sent with each question. Ratings you send are stored under a random ID and can be deleted below. Feedback and automatic error reports are kept.</p>`;
 
   wrap.innerHTML = authSection + `
     <div class="you-head">

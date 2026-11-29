@@ -24,4 +24,4 @@ Prompt is **frozen** until real tester feedback exists; change only what the tab
 5. Log result in STATUS.md; record owner-visible changes in DECISIONS-worthy questions only if they change persona.
 
 ## Reading feedback
-Stored in prod Upstash KV: lists `somm:feedback` (typed) and `somm:errors` (automatic reports) via LRANGE, ratings `somm:rating:<deviceId>`. Note: `vercel env pull` returns the KV vars **empty** (sensitive), so agents cannot read KV directly; see Q-PR002-008.
+Stored in prod Upstash KV: lists `somm:feedback` (typed) and `somm:errors` (automatic reports; AI calls refused by a rate or daily limit, HTTP 429, send none) via LRANGE, ratings `somm:rating:<deviceId>`. Note: `vercel env pull` returns the KV vars **empty** (sensitive), so agents cannot read KV directly; see Q-PR002-008.

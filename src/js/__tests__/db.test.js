@@ -138,3 +138,23 @@ function setupFeedback(localStorage, bodies) {
     fetch: async (url, opts) => { bodies.push(JSON.parse(opts.body).message); return { ok: true }; },
   }).SommDB;
 }
+
+test("a rate or daily limit refusal sends no error report; real failures still do", async () => {
+  const crypto = require("crypto").webcrypto;
+  const reports = [];
+  let aiStatus = 429;
+  const { SommAI, SommDB } = loadFiles(["data.js", "profile.js", "ai.js", "device.js", "db.js"], {
+    self: { crypto }, crypto, AbortController, setTimeout, clearTimeout,
+    fetch: async (url, opts) => {
+      if (url.endsWith("/api/feedback")) { reports.push(JSON.parse(opts.body).context); return { ok: true }; }
+      return { ok: false, status: aiStatus, json: async () => ({ error: "refused " + aiStatus }) };
+    },
+  });
+  for (const status of [429, 503, 500]) {
+    aiStatus = status;
+    const err = await SommAI.callAI({ messages: [] }).then(() => null, (e) => e);
+    assert.ok(err, `callAI rejects on ${status}`);
+    await SommDB.logError("client", `chat:${status}`, err);
+  }
+  assert.deepEqual(reports, ["chat:503", "chat:500"]);
+});

@@ -9,7 +9,7 @@
 // live when they first installed the PWA, no matter how many fixes ship after that. If you
 // ever see the literal token below in production, the stamp step didn't run — treat that as a
 // deploy bug, not a working cache name.
-const CACHE_NAME = "somm-791028609ab7513b57318a1efde039fc3412d04d";
+const CACHE_NAME = "somm-38b3c539812bdafa187b81fc1347b36490fcce71";
 
 const STATIC_ASSETS = [
   "/somm/",
@@ -25,10 +25,13 @@ const STATIC_ASSETS = [
   "/somm/icon-512.png",
 ];
 
-// Precache static shell on install.
+// Precache static shell on install. "reload" skips the browser's HTTP cache (Pages sends
+// max-age=600), which would otherwise copy the previous deploy's files into the new cache.
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(STATIC_ASSETS.map((url) => new Request(url, { cache: "reload" })))
+    )
   );
   self.skipWaiting();
 });

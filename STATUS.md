@@ -11,7 +11,8 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Scan pick attrs and type still reach the palate unchecked (found reading the code, not reproduced: out-of-range attrs, "Red" not counted as red); reproduce headless, then reuse the chat card cleanup in normalizeScanResult.
+- [ ] Refresh docs/ANDROID-RETEST.md: it was written 11-17, before the 11-29 fixes. Keep it a 2-minute phone test, covering what shipped since, so one owner pass checks the most.
+- [x] (2026-11-29) Scan pick type and attrs (reproduced headless, AI stubbed): one "Red" pick with out-of-range values moved fruitiness to 100% and sweetness to 0, and "Red" / "Rosé" never counted. Scan picks now use the chat card cleanup (unknown types are no longer shown or learned). Tests 63/63, CI + Pages green, cec362a live, walk passed on Pages in a fresh browser profile. Ratings already saved on a device are not recalculated. Not tried on a real phone.
 - [x] (2026-11-29) Offline currency (reproduced headless): with no FX rates a ₪ user saw €12–25 labelled ₪12–25, and a Save after rates arrived could shrink the stored budget 4x. Now the last rates are kept on the device and refreshed on reconnect, amounts stay in € (with a note) until a rate exists, untouched budget boxes keep their value, a currency change redraws the budget panel, and the "under 20" starter is converted. Tests 45/45, CI + Pages green, 3e44d5c live and checked headless with stubbed rates. Not tried on a real phone.
 - [x] (2026-11-29) Offline ratings: unsent ratings are now kept on the device and sent in order at startup, on reconnect and when the app returns to the foreground; Undo withdraws an unsent one; Delete my server data and Erase everything clear the queue (delete waits for a send in progress); privacy page says so. Tests 51/51, CI + Pages green, 8d5b5f1 live; offline walk passed headless locally (stub backend, incl. offline reload and delete) and on Pages with stubbed calls (no server writes). Not tried on a real phone.
 - [x] (2026-11-29) Unsent feedback is now kept on the device: the scan-error dialog reopens with the typed note, the You tab form comes back filled after a tab switch or reload, both clear once sent, and the privacy page says so. A scan note is only reachable from a scan error screen; nothing is sent automatically. Tests 53/53, CI + Pages green, 32f2362 live; walk passed headless locally (stub backend) and on Pages with stubbed calls (no server writes). Not tried on a real phone.
@@ -104,6 +105,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-010 (low): No Android re-test yet (14 days). Options: (a) set PR-002 to Paused until you test (2 min: https://eshcharb-dot.github.io/somm/, template in docs/ANDROID-RETEST.md), (b) keep it active and agents keep polishing without your feedback. Recommend a; reply a or b.
 
 ## Run Log
+- 2026-11-29 22:31 — Scan picks now count only known wine types and 0–1 attributes toward the palate; tests 63/63, cec362a live and verified headless.
 - 2026-11-29 22:26 — Re-opened scans stay rated and odd chat wine cards are cleaned; tests 62/62, bb23cff + 0fb3af5 live and verified headless.
 - 2026-11-29 22:22 — Odd or garbled scan replies now end in a readable screen with Try again; tests 61/61, 7726cbf live and verified headless.
 - 2026-11-29 22:18 — Rated chat wine cards now stay rated and only the newest rating can be undone; tests 56/56, a741130 live and verified headless.
@@ -113,4 +115,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 21:28 — Tapping Update now keeps unsent chat and dish text; tests 53/53, a13ebb1 live and verified headless.
 - 2026-11-29 21:24 — Tapping Update now returns to the same tab and chat mode; tests 53/53, 77ce8de live, real live-to-live update seen headless; queued 3 agent steps.
 - 2026-11-29 21:21 — New deploys now apply on first open (auto-reload if untouched, else Update button); tests 53/53, 0509929 on Pages, deploy walk verified headless locally; asked Q-PR002-010 (pause?).
-- 2026-11-29 21:15 — Feedback that fails to send is now kept and can be re-sent; tests 53/53, 32f2362 live and verified headless.

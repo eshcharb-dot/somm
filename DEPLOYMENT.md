@@ -11,7 +11,7 @@ Frontend (calls /api/ai endpoint)
     ↓
 Backend Server (Express)
     ↓
-Claude / Groq API (your paid key, kept secret)
+Claude API (your paid key, kept secret)
 ```
 
 ## Auto-deploy (how production is deployed)
@@ -74,7 +74,7 @@ When prompted:
 - **Build:** leave blank (no build needed)
 - **Environment variables:** Add these:
   - `ANTHROPIC_API_KEY` → your Claude key from console.anthropic.com
-  - (optional) `GROQ_API_KEY` → free Groq key from console.groq.com
+  - `SOMM_TOKEN` and the Upstash variables — see "Required backend env vars" below
 
 ### Step 3: Update frontend backend URL
 
@@ -136,11 +136,10 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
 
 ### Automated tests
 
-- `cd backend && npm test` — runs the cost-control test suite (`backend/test/`): rate
-  limiting, daily token budgets, and Supabase JWT verification, including the in-memory,
-  Upstash-backed, and fail-closed-serverless code paths, plus an integration check of
-  `/api/ai`'s fail-closed behavior over real HTTP.
-- `node --test "src/js/__tests__/*.test.js"` — the frontend suite (27 tests: quiz→profile
+- `cd backend && npm test` — runs the backend suite (`backend/test/`): rate limiting and
+  daily token budgets (in-memory, Upstash-backed and fail-closed-serverless paths), request
+  limits, the ratings/feedback routes, and `/api/ai`'s fail-closed behavior over real HTTP.
+- `node --test "src/js/__tests__/*.test.js"` — the frontend suite (quiz→profile
   logic, rating learning, wine-card/scan-result parsing).
 - Both run in CI on every push/PR via `.github/workflows/ci.yml`.
 - `node backend/scripts/smoke-test.js <url>` — post-deploy smoke test against a **live**
@@ -155,15 +154,13 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
   in production — see required env vars below) to prevent abuse
 - **All requests are proxied** — users can't see or intercept API calls
 - **Logs may contain user messages** — be careful with sensitive data
-- **Supabase tables are RLS-scoped to `auth.uid()`** — the client uses only the public
-  anon key, so Row Level Security is the only thing stopping one user from reading/writing
-  another user's rows. Policies are checked into `supabase/migrations/` (not just the live
-  dashboard) — see `supabase/migrations/README.md`. Apply them and re-run the Supabase
-  security advisors before going live, and again after any schema change.
+- **No accounts** — ratings and feedback are stored in Upstash Redis under a random
+  per-device ID (see `docs/STORAGE-PLAN.md`). `supabase/` is left over from the earlier
+  account system and nothing reads it.
 
 ### Required backend env vars (fail-closed — the API refuses requests without these)
 
-- `ANTHROPIC_API_KEY` and/or `GROQ_API_KEY` — at least one AI provider
+- `ANTHROPIC_API_KEY` — the AI provider
 - `SOMM_TOKEN` — shared secret checked against the client's `x-somm-token` header;
   requests are now **rejected** if this is unset, rather than silently allowed through
 - `KV_REST_API_URL` / `KV_REST_API_TOKEN` (set by the Vercel Marketplace Upstash integration;
@@ -171,9 +168,6 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
   limiting and per-day token budget enforcement. Required in production (Vercel); without
   them the backend refuses requests instead of silently falling back to a per-instance
   in-memory limiter that doesn't actually cap anything on serverless
-- `SUPABASE_URL` / `SUPABASE_ANON_KEY` — optional but recommended: lets the backend verify
-  a signed-in user's session JWT (sent as `Authorization: Bearer <token>` by the client) so
-  abuse budgets can be scoped per-account instead of only per-IP
 
 ## Troubleshooting
 
@@ -188,20 +182,17 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
 
 **High costs** →
 - Monitor API usage via console.anthropic.com
-- Add stricter rate limits in `server.js`
-- Switch to Groq (free tier) as primary provider
+- Lower `DAILY_TOKEN_BUDGET` or the rate limit in `server.js`
+- Set a monthly spend limit on the API key in the Anthropic console
 
 ## Future Improvements
 
 - [x] Redis-based rate limiting (Upstash, required in production — see Security Notes)
-- [x] Per-user/day token budget, scoped by verified Supabase session JWT when present
+- [x] Daily token budget per IP
 - [x] Git-based auto-deploy (see "Auto-deploy" above) + scheduled live health check
-- [x] Automated test coverage for the cost-control logic (rate limit / daily budget / JWT
-      verification), wired into CI alongside the frontend suite
-- [ ] Full backend enforcement that EVERY request carries a verified Supabase JWT (currently
-      the JWT strengthens the abuse budget when present; anonymous/guest use is still
-      allowed via the shared `SOMM_TOKEN`, matching the app's guest-mode UX)
+- [x] Automated test coverage for the cost-control logic (rate limit / daily budget), wired
+      into CI alongside the frontend suite
+- [ ] Daily spend cap across all callers (today's limits are per IP)
 - [ ] Caching common wine questions
 - [ ] Usage analytics dashboard
-- [ ] Multi-provider failover (Claude → Groq if Claude fails)
 - [ ] Streaming responses for faster perceived UX

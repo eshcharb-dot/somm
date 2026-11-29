@@ -49,7 +49,7 @@ src/
   js/app.js       screens, router, chat, scan, journal, settings
 
 backend/
-  server.js       Express backend, proxies Claude/Groq calls, rate limiting
+  server.js       Express backend: Claude proxy, rate limits, ratings/feedback storage
   .env.example    template for API keys (never committed)
   package.json    dependencies (express, cors, dotenv, node-fetch)
 ```

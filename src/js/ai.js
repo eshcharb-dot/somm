@@ -117,8 +117,7 @@ const TEXT_TIMEOUT_MS = 30_000;
 const PHOTO_TIMEOUT_MS = 90_000;
 
 // Call backend AI proxy (no client-side keys needed).
-// `authToken` (optional, unused now that accounts are gone) is sent as a Bearer header if given.
-async function callAI({ messages, system, provider, model, maxTokens, authToken }) {
+async function callAI({ messages, system, provider, model, maxTokens }) {
   const controller = new AbortController();
   const hasPhoto = (messages || []).some(
     (m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image"));
@@ -128,7 +127,6 @@ async function callAI({ messages, system, provider, model, maxTokens, authToken 
       "content-type": "application/json",
       "x-somm-token": SOMM_CLIENT_TOKEN,
     };
-    if (authToken) headers["authorization"] = `Bearer ${authToken}`;
     const res = await fetch(`${BACKEND_URL}/api/ai`, {
       method: "POST",
       headers,
@@ -152,8 +150,7 @@ async function callAI({ messages, system, provider, model, maxTokens, authToken 
       if (res.status === 503) throw new Error(err.error || "AI service unavailable — try again later.");
       // Raw upstream 5xx strings ("Backend error 500", provider JSON fragments) read as
       // off-brand technical debris coming out of Vera's warm persona. The backend already
-      // logs the real error to error_reports (logBackendError), so nothing is lost by
-      // showing a human sentence here instead.
+      // logs the real error, so nothing is lost by showing a human sentence here instead.
       if (res.status >= 500) throw new Error("Something went sideways on Vera's end — give it another try in a minute.");
       throw new Error(err.error || "Vera hit a snag with that request — try again.");
     }

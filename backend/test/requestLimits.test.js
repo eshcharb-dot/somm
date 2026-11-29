@@ -30,9 +30,9 @@ async function withServer(fn) {
     KV_REST_API_URL: upstash.url, KV_REST_API_TOKEN: "x",
   });
   const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
-  const post = (body) => fetch(`http://127.0.0.1:${server.address().port}/api/ai`, {
+  const post = (body, headers = {}) => fetch(`http://127.0.0.1:${server.address().port}/api/ai`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-somm-token": "t" },
+    headers: { "content-type": "application/json", "x-somm-token": "t", ...headers },
     body: JSON.stringify(body),
   });
   const charged = () => [...upstash.counters]
@@ -127,4 +127,16 @@ test("a provider failure returns a generic 500, with the detail only in the logs
     console.error = realError;
     providerError = null;
   }
+}));
+
+// There are no accounts: the limit is per IP, and a Bearer header buys nothing.
+test("an Authorization header does not give a caller a second daily budget", () => withServer(async ({ post }) => {
+  let res;
+  for (let i = 0; i < 25; i++) res = await post({ messages: hello, maxTokens: 4096 }); // 102,400 > 100,000
+  assert.equal(res.status, 429);
+  const { error } = await res.json();
+  assert.match(error, /daily limit/);
+  assert.doesNotMatch(error, /sign in/i); // nothing to sign in to
+  const withBearer = await post({ messages: hello }, { authorization: "Bearer anything" });
+  assert.equal(withBearer.status, 429);
 }));

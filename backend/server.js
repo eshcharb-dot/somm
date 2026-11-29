@@ -1,5 +1,5 @@
 // Somm AI Backend Proxy
-// Receives AI requests from frontend, calls Claude/Groq, returns responses
+// Receives AI requests from frontend, calls Claude (or Groq, if configured), returns responses
 // Keeps API keys secure (never exposed to client)
 
 // quiet: true is load-bearing, not cosmetic — dotenv v17 prints an "injected env" banner to
@@ -22,36 +22,12 @@ app.use(express.json({ limit: "10mb" }));
 const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
 const GROQ_KEY = process.env.GROQ_API_KEY;
 const SOMM_TOKEN = process.env.SOMM_TOKEN;
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 
 if (!CLAUDE_KEY && !GROQ_KEY) {
   console.warn("⚠️ Warning: No API keys configured. Set ANTHROPIC_API_KEY or GROQ_API_KEY env vars.");
 }
 if (!SOMM_TOKEN) {
   console.error("SEVERE: SOMM_TOKEN is not set — /api/ai will reject ALL requests (fail closed) until it is configured.");
-}
-
-// Write-only visibility into unexpected upstream/provider failures (round 5 finding: no error
-// monitoring existed anywhere — Vercel's console logs are ephemeral and nobody was watching
-// them). Mirrors the client-side SommDB.logError table. Fire-and-forget: never awaited by
-// callers, never throws, and never delays a response to the user.
-function logBackendError(context, err) {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
-  fetch(`${SUPABASE_URL}/rest/v1/error_reports`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-    },
-    body: JSON.stringify({
-      source: "backend",
-      context,
-      message: String((err && err.message) || err || "unknown error").slice(0, 2000),
-      stack: err && err.stack ? String(err.stack).slice(0, 4000) : null,
-    }),
-  }).catch(() => {});
 }
 
 // Rate limiting + daily budget.
@@ -76,17 +52,13 @@ if (IS_SERVERLESS && !HAS_DURABLE_STORE) {
 const rateLimits = new Map(); // dev-only fallback
 const dailyBudgets = new Map(); // dev-only fallback
 const REQUESTS_PER_MINUTE = 100;
-// Conservative daily token budgets (charged against the REQUESTED maxTokens, capped at 4096
-// per call below, so a single account/IP can't run up an unbounded bill even under sustained
-// abuse). Signed-in accounts — verified via Supabase JWT, see verifySupabaseUser — get a
-// higher budget since they're identifiable and can be individually blocked if abused.
+// Conservative daily token budget per IP (charged against the REQUESTED maxTokens, capped at
+// 4096 per call below, so a single IP can't run up an unbounded bill even under sustained abuse).
 // Bumped for the beta window: beta testers frequently cluster on one shared office/home/venue
 // IP, so a per-IP cap sized for a single person (~26 replies/day) locks out an entire group
 // after a handful of scans. 100k/IP (~65 replies) gives a shared network realistic daily
-// headroom while still bounding worst-case cost; signed-in accounts get their own budget on
-// top of this since they're scoped per-account, not per-IP.
-const DAILY_TOKEN_BUDGET_ANON = 100_000; // ~65 default-sized (1500-token) replies/day per IP
-const DAILY_TOKEN_BUDGET_USER = 150_000; // generous but still bounded per signed-in account
+// headroom while still bounding worst-case cost.
+const DAILY_TOKEN_BUDGET = 100_000; // ~65 default-sized (1500-token) replies/day per IP
 
 // Periodically drop expired entries so the in-memory fallback doesn't grow unbounded on
 // long-lived instances (e.g. `npm run dev` / non-serverless hosting).
@@ -176,45 +148,6 @@ async function checkDailyBudget(id, tokens, cap) {
   return { ok: total <= cap, reason: "exceeded" };
 }
 
-// Requires a verified Supabase JWT (not just the static x-somm-token) for vision requests
-// (photo scan/analysis — by far the most expensive call the app makes: Opus + image tokens).
-// Defaults OFF: both the Lead Engineer and PM's beta review agreed the static token + per-IP
-// rate limit/budget/CORS defenses are an acceptable bar for a small closed beta, and flipping
-// this on blocks the app's supported anonymous/guest scan flow — a real product decision, not
-// something to force silently. This finishes the TODO in src/js/ai.js (JWT-based gating) as an
-// opt-in switch to flip on before widening the beta or going public, rather than leaving the
-// wiring half-built. See hasImageContent() below and its call site in POST /api/ai.
-const REQUIRE_AUTH_FOR_VISION = String(process.env.REQUIRE_AUTH_FOR_VISION || "").toLowerCase() === "true";
-
-// True if any message carries an image content block — used to identify the "heavier" vision
-// calls (scan analysis, chat with a photo attached) that REQUIRE_AUTH_FOR_VISION gates.
-function hasImageContent(messages) {
-  return Array.isArray(messages) && messages.some((m) => Array.isArray(m && m.content) && m.content.some((c) => c && c.type === "image"));
-}
-
-// Verifies a Supabase session JWT by asking Supabase's own /auth/v1/user endpoint — no extra
-// dependency needed, just an HTTP round trip with the token. Returns the verified user id, or
-// null if no token was sent, SUPABASE_URL/SUPABASE_ANON_KEY aren't configured, or the token is
-// invalid/expired. This is additive to the shared SOMM_TOKEN check below (not a replacement):
-// it lets us scope abuse budgets to an account instead of only an IP when the client sends one,
-// while still allowing the app's supported guest/anonymous mode.
-async function verifySupabaseUser(authHeader) {
-  if (!authHeader || !SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
-  const m = /^Bearer\s+(.+)$/i.exec(authHeader);
-  if (!m) return null;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { Authorization: `Bearer ${m[1]}`, apikey: SUPABASE_ANON_KEY },
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return (data && data.id) || null;
-  } catch (e) {
-    console.warn("Supabase JWT verification failed:", e.message);
-    return null;
-  }
-}
-
 // Request limits. SOMM_TOKEN ships in the public frontend bundle, so every body field is
 // caller-controlled: without these, the daily budget (charged on maxTokens alone) can be
 // credited with a negative value, sidestepped with maxTokens:1, or made meaningless by a huge
@@ -269,51 +202,34 @@ app.post("/api/ai", async (req, res) => {
   const maxTokens = wanted > 0 ? Math.min(wanted, MAX_OUTPUT_TOKENS) : DEFAULT_MAX_TOKENS;
   const model = ALLOWED_MODELS.includes(requestedModel) ? requestedModel : ALLOWED_MODELS[0];
 
-  // A verified Supabase JWT (if the client sent one) ties limits to an account rather than
-  // just an IP — stronger, since IPs are trivial to rotate and accounts aren't free to mint.
-  const userId = await verifySupabaseUser(req.headers["authorization"]);
-  const ip = req.ip || req.connection.remoteAddress;
-  const identity = userId ? `user:${userId}` : `ip:${ip}`;
+  const identity = `ip:${req.ip || req.connection.remoteAddress}`;
 
-  // Opt-in stricter gate for the most expensive request shape (vision) — see
-  // REQUIRE_AUTH_FOR_VISION's comment above. Checked before rate limit/budget so a rejected
-  // request doesn't also consume the caller's quota.
-  if (REQUIRE_AUTH_FOR_VISION && !userId && hasImageContent(messages)) {
-    return res.status(401).json({ error: "Sign in to analyze photos — this keeps photo scans tied to an account." });
-  }
-
-  // Also before rate limit/budget: a rejected request is never charged.
+  // Before rate limit/budget: a rejected request is never charged.
   const inputError = checkAIInput(messages, system);
   if (inputError) return res.status(400).json({ error: inputError });
 
   const rate = await checkRateLimit(identity);
   if (!rate.ok) {
     if (rate.reason === "unavailable") {
-      // This is the exact failure mode that takes down 100% of the app's core feature for every
-      // user (Upstash outage/misconfig on a serverless deploy — see checkRateLimit's comment) —
-      // unlike every other failure path in this handler, it must not be invisible to
-      // error_reports. Fire-and-forget: never awaited, never throws, never delays the response.
-      logBackendError("api/ai:ratelimit-unavailable", new Error(`rate limit check unavailable for ${identity}`));
+      // This failure mode takes down the app's core feature for every user (Upstash
+      // outage/misconfig on a serverless deploy), so it has to show up in the logs.
+      console.error("api/ai: rate limit check unavailable");
       return res.status(503).json({ error: "Rate limiting temporarily unavailable — try again shortly" });
     }
     return res.status(429).json({ error: "Rate limited (100 req/min per IP)" });
   }
 
-  const budgetCap = userId ? DAILY_TOKEN_BUDGET_USER : DAILY_TOKEN_BUDGET_ANON;
-  const budget = await checkDailyBudget(identity, Math.max(maxTokens, MIN_BUDGET_CHARGE), budgetCap);
+  const budget = await checkDailyBudget(identity, Math.max(maxTokens, MIN_BUDGET_CHARGE), DAILY_TOKEN_BUDGET);
   if (!budget.ok) {
     if (budget.reason === "unavailable") {
-      // Same worst-case-outage visibility gap as the rate-limit branch above.
-      logBackendError("api/ai:budget-unavailable", new Error(`daily budget check unavailable for ${identity}`));
+      console.error("api/ai: daily budget check unavailable");
       return res.status(503).json({ error: "Usage check temporarily unavailable — try again shortly" });
     }
     // "limit", never "budget", in user-facing copy — "budget" already means the user's wine
     // budget everywhere in this app, and reusing it here read as "you've spent your wine
     // budget" to a beta tester (round-12 finding).
     return res.status(429).json({
-      error: userId
-        ? "Daily usage limit reached for your account — resets at midnight UTC."
-        : "This network has hit today's shared daily limit (it's per wifi/IP, not personal) — sign in for your own allowance, or try again tomorrow.",
+      error: "This network has hit today's shared daily limit (it's per wifi/IP, not personal) — try again tomorrow.",
     });
   }
 
@@ -331,7 +247,6 @@ app.post("/api/ai", async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error("AI error:", err.message);
-    logBackendError(`api/ai:${req.body.provider || "claude"}`, err);
     // Detail stays in the logs: provider error text can expose account state (credit balance,
     // key problems, model ids) to anyone holding the public client token.
     res.status(500).json({ error: "Vera couldn't answer just now — try again in a minute." });
@@ -515,13 +430,11 @@ if (require.main === module) {
 // looks for a function, not a property on some other shape.
 //
 // The test suite (test/*.test.js) needs the cost-control internals (checkRateLimit,
-// checkDailyBudget, verifySupabaseUser) too, so they're attached as properties on the exported
+// checkDailyBudget) too, so they're attached as properties on the exported
 // app function rather than wrapped in an object — `require("../server")` still returns a valid
 // Express handler, while `require("../server").checkRateLimit` etc. remain accessible.
 module.exports = app;
 module.exports.checkRateLimit = checkRateLimit;
 module.exports.checkDailyBudget = checkDailyBudget;
-module.exports.verifySupabaseUser = verifySupabaseUser;
-module.exports.hasImageContent = hasImageContent;
 module.exports.REQUESTS_PER_MINUTE = REQUESTS_PER_MINUTE;
 module.exports.ALLOWED_MODELS = ALLOWED_MODELS;

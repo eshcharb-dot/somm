@@ -1,6 +1,5 @@
-// Test helpers: a fake Upstash REST API and a fake Supabase auth endpoint (both just enough
-// of the real wire protocol for checkRateLimit/checkDailyBudget/verifySupabaseUser to work
-// against), plus a way to re-`require()` server.js with a specific env — several of the
+// Test helpers: a fake Upstash REST API (just enough of the real wire protocol for
+// checkRateLimit/checkDailyBudget and the storage routes to work against), plus a way to re-`require()` server.js with a specific env — several of the
 // module's key behaviors (IS_SERVERLESS, HAS_DURABLE_STORE) are computed once at require time
 // from process.env, so each test scenario needs its own fresh module instance.
 "use strict";
@@ -77,27 +76,6 @@ function startFakeUpstash({ fail = false } = {}) {
   });
 }
 
-// Minimal fake Supabase /auth/v1/user endpoint backing verifySupabaseUser.
-function startFakeSupabase({ validToken = "good-token", userId = "user-123" } = {}) {
-  const server = http.createServer((req, res) => {
-    res.setHeader("content-type", "application/json");
-    const auth = req.headers["authorization"] || "";
-    const token = auth.replace(/^Bearer\s+/i, "");
-    if (token === validToken) {
-      res.end(JSON.stringify({ id: userId }));
-    } else {
-      res.statusCode = 401;
-      res.end(JSON.stringify({ error: "invalid token" }));
-    }
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      resolve({ server, url: `http://127.0.0.1:${port}` });
-    });
-  });
-}
-
 function closeServer(server) {
   return new Promise((resolve) => server.close(resolve));
 }
@@ -129,10 +107,8 @@ function freshServer(envOverrides) {
     app: mod,
     checkRateLimit: mod.checkRateLimit,
     checkDailyBudget: mod.checkDailyBudget,
-    verifySupabaseUser: mod.verifySupabaseUser,
-    hasImageContent: mod.hasImageContent,
     REQUESTS_PER_MINUTE: mod.REQUESTS_PER_MINUTE,
   };
 }
 
-module.exports = { startFakeUpstash, startFakeSupabase, closeServer, freshServer };
+module.exports = { startFakeUpstash, closeServer, freshServer };

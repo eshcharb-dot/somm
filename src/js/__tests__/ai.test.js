@@ -290,6 +290,20 @@ test("parseScanResult drops unusable picks and blanks wrong-typed fields", () =>
   assert.deepEqual([p.name, p.vintage, p.price_verdict, p.match, p.attrs, p.rank], ["Odd", "2019", null, 85, null, 0]);
 });
 
+test("parseScanResult cleans pick type and attrs the same way as chat cards", () => {
+  const raw = { summary: "s", picks: [
+    { name: "A", type: "Red", attrs: { body: 8, sweet: -3, acid: "0.9", tannin: "high", oak: 0.5, extra: 1 } },
+    { name: "B", type: "Rosé", attrs: [1, 2] },
+    { name: "C", type: "fortified blend", attrs: { body: 70 } },
+  ] };
+  const result = SommAI.parseScanResult(`<scan-result>${JSON.stringify(raw)}</scan-result>`);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.picks.map((p) => [p.type, p.attrs]))), [
+    ["red", { acid: 0.9, oak: 0.5 }],
+    ["rose", null],
+    [null, null],
+  ]);
+});
+
 test("parseScanResult keeps a summary when picks is not a list", () => {
   const result = SommAI.parseScanResult('<scan-result>{"summary":"s","picks":"none"}</scan-result>');
   assert.equal(result.summary, "s");

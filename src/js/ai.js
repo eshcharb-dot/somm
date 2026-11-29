@@ -224,6 +224,23 @@ const CARD_TEXT_KEYS = ["name", "region", "grape", "price", "why", "pairing"];
 const CARD_TYPES = ["red", "white", "rose", "sparkling", "orange", "dessert"];
 const CARD_ATTRS = ["body", "sweet", "acid", "tannin", "fruit", "oak"];
 
+// A wine type as the palate counts it ("Red", "Rosé" included), or null for anything else.
+function cleanType(raw) {
+  const type = textOf(raw).toLowerCase().replace("é", "e");
+  return CARD_TYPES.includes(type) ? type : null;
+}
+
+// The palate dimensions that are numbers between 0 and 1, or null when none are.
+function cleanAttrs(raw) {
+  if (!isPlainObject(raw)) return null;
+  const attrs = {};
+  CARD_ATTRS.forEach((k) => {
+    const v = parseFloat(raw[k]);
+    if (v >= 0 && v <= 1) attrs[k] = v;
+  });
+  return Object.keys(attrs).length ? attrs : null;
+}
+
 // A chat card's shape, whatever the model (or an older saved chat) put there: wrong-typed or
 // out-of-range fields are dropped, so they are neither shown nor learned from. Null without a name.
 function normalizeWineCard(raw) {
@@ -231,18 +248,12 @@ function normalizeWineCard(raw) {
   const card = {};
   CARD_TEXT_KEYS.forEach((k) => { const v = textOf(raw[k]); if (v) card[k] = v; });
   if (!card.name) return null;
-  const type = textOf(raw.type).toLowerCase().replace("é", "e");
-  if (CARD_TYPES.includes(type)) card.type = type;
+  const type = cleanType(raw.type);
+  if (type) card.type = type;
   const match = parseFloat(raw.match); // also accepts "85%"
   if (Number.isFinite(match)) card.match = Math.round(Math.min(100, Math.max(0, match)));
-  if (isPlainObject(raw.attrs)) {
-    const attrs = {};
-    CARD_ATTRS.forEach((k) => {
-      const v = parseFloat(raw.attrs[k]);
-      if (v >= 0 && v <= 1) attrs[k] = v;
-    });
-    if (Object.keys(attrs).length) card.attrs = attrs;
-  }
+  const attrs = cleanAttrs(raw.attrs);
+  if (attrs) card.attrs = attrs;
   return card;
 }
 
@@ -472,7 +483,7 @@ function parseScanResult(text) {
   }
 }
 
-const PICK_TEXT_KEYS = ["name", "producer", "region", "grape", "type", "vintage", "label_price",
+const PICK_TEXT_KEYS = ["name", "producer", "region", "grape", "vintage", "label_price",
   "price_verdict", "market_price_note", "shelf_position", "match_reason", "pairing"];
 const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const textOf = (v) => (typeof v === "string" ? v.trim() : Number.isFinite(v) ? String(v) : "");
@@ -487,7 +498,8 @@ function normalizeScanResult(raw) {
     const match = parseFloat(p.match); // also accepts "85%"
     pick.match = Number.isFinite(match) ? Math.round(Math.min(100, Math.max(0, match))) : null;
     pick.rank = Number(p.rank) || 0;
-    pick.attrs = isPlainObject(p.attrs) ? p.attrs : null;
+    pick.type = cleanType(p.type);
+    pick.attrs = cleanAttrs(p.attrs);
     return pick;
   }).filter((p) => p.name);
   const summary = textOf(raw.summary);

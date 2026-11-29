@@ -802,8 +802,8 @@ async function runScanAnalysis(img, mode) {
     }
     if (myToken !== state.scanAbortToken) return; // user backed out — let it resolve quietly
     // a result with nothing to pick isn't worth pushing a useful one out of "Recent scans"
-    if (result.picks.length) saveLastScan(img, mode, result);
-    showScanResultScreen(img, mode, result);
+    const scanTs = result.picks.length ? saveLastScan(img, mode, result) : null;
+    showScanResultScreen(img, mode, result, scanTs);
   } catch (err) {
     SommDB.logError("client", `scan:${mode}`, err);
     if (myToken !== state.scanAbortToken) return;
@@ -860,7 +860,11 @@ function loadLastScans() {
 // their full image, the rest drop it, so this can't blow the localStorage quota.
 function saveLastScan(img, mode, result) {
   const entry = { mode, result, dataUrl: img.dataUrl, ts: Date.now() };
-  const list = [entry, ...loadLastScans()].slice(0, LAST_SCANS_MAX);
+  writeLastScans([entry, ...loadLastScans()].slice(0, LAST_SCANS_MAX));
+  return entry.ts;
+}
+
+function writeLastScans(list) {
   const slim = list.map((s, i) => (i < 2 ? s : { ...s, dataUrl: null }));
   try {
     localStorage.setItem(LAST_SCANS_KEY, JSON.stringify(slim));
@@ -872,6 +876,25 @@ function saveLastScan(img, mode, result) {
       localStorage.setItem(LAST_SCANS_KEY, JSON.stringify(stripped));
     } catch (_) { /* storage full — persistence skipped, UI still works */ }
   }
+}
+
+// A pick's rating is kept on its saved scan, so re-opening it from "Recent scans" doesn't offer
+// the buttons again (and teach the palate the same wine twice). Same memo shape as chat cards.
+function scanRatingMemo(scanTs, i) {
+  const find = (list) => list.find((s) => s.ts === scanTs);
+  return {
+    get: () => {
+      const scan = find(loadLastScans());
+      return scan && scan.rated && scan.rated[i];
+    },
+    set: (done) => {
+      const list = loadLastScans();
+      const scan = find(list);
+      if (!scan) return;
+      scan.rated = { ...scan.rated, [i]: done };
+      writeLastScans(list);
+    },
+  };
 }
 
 const SCAN_MODE_ICON = { bottle: "🍾", shelf: "🛒", list: "📜", menu: "🍽️" };
@@ -899,7 +922,7 @@ function renderScanRecent() {
     </div>`;
   $$(".scan-recent-item", wrap).forEach((btn) => btn.addEventListener("click", () => {
     const s = scans[Number(btn.dataset.i)];
-    showScanResultScreen({ dataUrl: s.dataUrl || "" }, s.mode, s.result);
+    showScanResultScreen({ dataUrl: s.dataUrl || "" }, s.mode, s.result, s.ts);
   }));
 }
 
@@ -912,7 +935,7 @@ function focusScanResult(el) {
   el.focus({ preventScroll: true });
 }
 
-function showScanResultScreen(img, mode, result) {
+function showScanResultScreen(img, mode, result, scanTs) {
   const screen = $("#screen-scan-result");
   const modeLabel = { bottle: "Bottle", shelf: "Shelf Scan", list: "Wine List", menu: "Food Menu" }[mode] || "Scan";
   // This screen is re-rendered in place across loading -> result/error, so only push a history
@@ -1030,7 +1053,7 @@ function showScanResultScreen(img, mode, result) {
     </div>`;
 
   const picksWrap = $("#sr-picks-list");
-  picks.forEach((pick) => picksWrap.appendChild(srPickCard(pick, mode)));
+  picks.forEach((pick, i) => picksWrap.appendChild(srPickCard(pick, mode, scanRatingMemo(scanTs, i))));
 
   $("#sr-back").addEventListener("click", closeScanResultScreen);
   const retryEmpty = $("#sr-retry");
@@ -1039,7 +1062,7 @@ function showScanResultScreen(img, mode, result) {
   focusScanResult($(".sr-summary", screen));
 }
 
-function srPickCard(pick, context) {
+function srPickCard(pick, context, memo) {
   const el = document.createElement("div");
   // Same proof-frame as wineCardEl — one card language app-wide (crop marks, hairlines,
   // mono annotations); scan picks just carry extra rows (position, price verdict).
@@ -1073,7 +1096,7 @@ function srPickCard(pick, context) {
       <div class="wc-actions">${RATE_BUTTONS_HTML}</div>
     </div>`;
 
-  bindRateButtons(el, { name: pick.name, region: pick.region, grape: pick.grape, type: pick.type, attrs: pick.attrs, price: pick.label_price }, context);
+  bindRateButtons(el, { name: pick.name, region: pick.region, grape: pick.grape, type: pick.type, attrs: pick.attrs, price: pick.label_price }, context, memo);
   return el;
 }
 

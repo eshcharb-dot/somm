@@ -266,6 +266,10 @@ async function callClaude(messages, system, model, maxTokens) {
       max_tokens: maxTokens,
       system,
       messages,
+      // Sonnet 5 thinks adaptively when this is omitted, and thinking tokens are billed and share
+      // max_tokens with the reply, so short chat turns could come back cut off or empty.
+      // Opus 4.8 is already off when omitted.
+      ...(model === "claude-sonnet-5" && { thinking: { type: "disabled" } }),
     }),
   });
 

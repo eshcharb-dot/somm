@@ -129,6 +129,13 @@ test("a provider failure returns a generic 500, with the detail only in the logs
   }
 }));
 
+test("Sonnet 5 chat turns are sent with thinking off, so the whole token cap goes to the reply", () => withServer(async ({ post }) => {
+  await post({ messages: hello, model: "claude-sonnet-5" });
+  await post({ messages: hello, model: "claude-opus-4-8" });
+  assert.deepEqual(forwarded[0].thinking, { type: "disabled" });
+  assert.equal("thinking" in forwarded[1], false);
+}));
+
 // There are no accounts: the limit is per IP, and a Bearer header buys nothing.
 test("an Authorization header does not give a caller a second daily budget", () => withServer(async ({ post }) => {
   let res;

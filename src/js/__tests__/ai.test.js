@@ -101,3 +101,28 @@ test("parseScanResult only reads the first scan-result block if the model repeat
   const result = SommAI.parseScanResult(text);
   assert.equal(result.summary, "First");
 });
+
+// ---------- callAI: client-side abort timeout ----------
+
+// Runs callAI against a stubbed fetch and returns the delay it armed its abort timer with.
+async function abortDelayFor(messages) {
+  const delays = [];
+  const sandboxed = loadFiles(["data.js", "profile.js", "ai.js"], {
+    AbortController,
+    setTimeout: (_fn, ms) => delays.push(ms),
+    clearTimeout: () => {},
+    fetch: async () => ({ ok: true, json: async () => ({ text: "ok" }) }),
+  });
+  await sandboxed.SommAI.callAI({ messages });
+  return delays[0];
+}
+
+test("callAI gives text-only requests 30s", async () => {
+  assert.equal(await abortDelayFor([{ role: "user", content: "red or white?" }]), 30_000);
+});
+
+test("callAI gives photo requests 90s", async () => {
+  const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "x" } };
+  const content = [image, { type: "text", text: "Analyze this bottle for me." }];
+  assert.equal(await abortDelayFor([{ role: "user", content }]), 90_000);
+});

@@ -1,7 +1,7 @@
 # Android re-test (2 minutes)
 
 **Open on your Android phone:** https://eshcharb-dot.github.io/somm/
-(If it looks unchanged, close the tab / remove the home-screen app and reopen, so the new service-worker cache loads.)
+(If it looks unchanged, wait a few seconds, close the app completely and open it again. If a "New version ready" bar shows, tap Update.)
 
 ## What changed since "looks terrible on android"
 Screenshots live in `~/.dev-browser/tmp/android/` (Chrome Android 360x800 and 412x915).

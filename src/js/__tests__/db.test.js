@@ -158,3 +158,42 @@ test("a rate or daily limit refusal sends no error report; real failures still d
   }
   assert.deepEqual(reports, ["chat:503", "chat:500"]);
 });
+
+test("a repeating error is reported once per app session; distinct ones still are", async () => {
+  const { SommDB, net, sent } = errorSetup();
+  const boom = () => SommDB.logError("client", "window.onerror", new Error("boom"));
+  await Promise.all([boom(), boom()]);
+  await boom();
+  await SommDB.logError("client", "unhandledrejection", new Error("boom"));
+  await SommDB.logError("client", "window.onerror", new Error("bang"));
+  assert.deepEqual(sent, ["window.onerror boom", "unhandledrejection boom", "window.onerror bang"]);
+
+  // A report the server turned down for a limit isn't resent: that would only use up more of it.
+  net.reply = 429;
+  for (let i = 0; i < 3; i++) await SommDB.logError("client", "scan:bottle", new Error("limited"));
+  assert.equal(sent.filter((s) => s === "scan:bottle limited").length, 1);
+});
+
+test("an error report that didn't get through is tried again the next time", async () => {
+  const { SommDB, net, sent } = errorSetup();
+  const boom = () => SommDB.logError("client", "window.onerror", new Error("boom"));
+  for (const reply of [null, 503, 200, 200]) { net.reply = reply; await boom(); }
+  assert.equal(sent.length, 2); // the 503 and the 200; offline never reached the server
+});
+
+// `net.reply` is null while offline, else the status; `sent` lists the reports that reached it.
+function errorSetup() {
+  const net = { reply: 200 };
+  const sent = [];
+  const crypto = require("crypto").webcrypto;
+  const { SommDB } = loadFiles(["data.js", "profile.js", "ai.js", "device.js", "db.js"], {
+    self: { crypto }, crypto,
+    fetch: async (url, opts) => {
+      if (net.reply === null) throw new TypeError("Failed to fetch");
+      const b = JSON.parse(opts.body);
+      sent.push(`${b.context} ${b.message.replace("[client] ", "")}`);
+      return { ok: net.reply === 200, status: net.reply, json: async () => ({}) };
+    },
+  });
+  return { SommDB, net, sent };
+}

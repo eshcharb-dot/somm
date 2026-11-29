@@ -40,17 +40,73 @@ function defaultProfile() {
   };
 }
 
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const numbersIn = (v) => Object.fromEntries(
+  Object.entries(isObject(v) ? v : {}).filter(([, n]) => Number.isFinite(n)));
+
+// Storage can hold anything: keep each field that has the right shape and use the default for
+// the rest, so one bad value can't blank the app or cost the user the rest of the profile.
+function repairProfile(raw) {
+  const d = defaultProfile();
+  if (!isObject(raw)) return d;
+  const p = Object.assign(defaultProfile(), raw);
+  p.dims = { ...d.dims, ...numbersIn(raw.dims) };
+  p.types = { ...d.types, ...numbersIn(raw.types) };
+  p.grapes = numbersIn(raw.grapes);
+  p.regions = numbersIn(raw.regions);
+  for (const k in d.budget) {
+    const band = isObject(raw.budget) ? raw.budget[k] : null;
+    const ok = Array.isArray(band) && band.length === 2 && band.every(Number.isFinite);
+    p.budget = { ...p.budget, [k]: ok ? band : d.budget[k] };
+  }
+  p.nos = Array.isArray(raw.nos) ? raw.nos.filter((n) => typeof n === "string") : [];
+  p.history = Array.isArray(raw.history) ? raw.history.filter(isObject) : [];
+  for (const k of ["adventure", "ratingCount"]) if (!Number.isFinite(p[k])) p[k] = d[k];
+  for (const k of ["name", "experience"]) if (typeof p[k] !== "string") p[k] = d[k];
+  return p;
+}
+
 function loadProfile() {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    if (raw) return Object.assign(defaultProfile(), JSON.parse(raw));
+    if (raw) return repairProfile(JSON.parse(raw));
   } catch (e) { console.warn("profile load failed", e); }
   return defaultProfile();
 }
 
+// Saved photos are by far the biggest thing Somm stores, so they go first when space runs out.
+function dropSavedPhotos() {
+  for (const key of ["somm.chat.v1", "somm.lastScans.v1"]) {
+    try {
+      const list = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(list)) {
+        localStorage.setItem(key, JSON.stringify(list.map((i) => i && { ...i, dataUrl: null })));
+      }
+    } catch (e) { /* leave this one as it is */ }
+  }
+}
+
+let saveFailedHandler = () => {};
+function onSaveFailed(fn) { saveFailedHandler = fn; }
+
+// Never throws: a full or blocked storage must not stop onboarding, rating or settings.
+function persist(key, value) {
+  const json = JSON.stringify(value);
+  try { localStorage.setItem(key, json); return true; } catch (e) { /* make room below */ }
+  try {
+    dropSavedPhotos();
+    localStorage.setItem(key, json);
+    return true;
+  } catch (e) {
+    console.warn("save failed", key, e.message);
+    saveFailedHandler();
+    return false;
+  }
+}
+
 function saveProfile(p) {
   p.updated = new Date().toISOString();
-  localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+  return persist(PROFILE_KEY, p);
 }
 
 // Best-effort locale -> currency-symbol guess, limited to the symbols the app actually
@@ -65,13 +121,13 @@ function guessCurrencySymbol() {
 
 function loadSettings() {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return JSON.parse(raw);
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (isObject(s) && typeof s.currency === "string") return s;
   } catch (e) { /* fall through */ }
   return { currency: guessCurrencySymbol() };
 }
 
-function saveSettings(s) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
+function saveSettings(s) { return persist(SETTINGS_KEY, s); }
 
 // ---- Onboarding: apply quiz answers to a fresh profile ----
 function buildProfileFromQuiz(answers) {
@@ -272,7 +328,7 @@ function profileForPrompt(p) {
 
 const SommProfile = {
   DIM_KEYS, TYPE_KEYS, DIM_LABELS, TYPE_LABELS,
-  loadProfile, saveProfile, loadSettings, saveSettings,
+  loadProfile, saveProfile, loadSettings, saveSettings, onSaveFailed,
   defaultProfile, buildProfileFromQuiz, learnFromRating,
   confidencePct, recommend, extractFoodTags, profileForPrompt, wineAllowed, matchPct, scoreWine,
 };

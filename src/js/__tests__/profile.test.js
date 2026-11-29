@@ -192,3 +192,54 @@ test("scoreWine penalizes a wine recently marked 'no' by exact name", () => {
   const scoreFresh = SommProfile.scoreWine(p2, wine);
   assert.ok(scoreAfterNo < scoreFresh);
 });
+
+test("loadProfile keeps good fields and repairs badly shaped ones", () => {
+  const { SommProfile: P } = loadFiles(["data.js", "profile.js"], {
+    localStorage: {
+      getItem: () => JSON.stringify({
+        onboarded: true, name: "Sam", dims: { body: 0.9, oak: "x" }, types: null, nos: null,
+        history: [null, { name: "A", rating: "love" }], budget: { store: [20, 40], restaurant: [1] },
+      }),
+    },
+  });
+  const p = P.loadProfile();
+  const base = P.defaultProfile();
+  assert.equal(p.name, "Sam");
+  assert.equal(p.onboarded, true);
+  assert.equal(p.dims.body, 0.9);
+  assert.equal(p.dims.oak, base.dims.oak);
+  assert.equal(p.types.red, base.types.red);
+  assert.equal(p.nos.length, 0);
+  assert.equal(p.history.length, 1);
+  assert.equal(p.budget.store[1], 40);
+  assert.equal(p.budget.restaurant[1], base.budget.restaurant[1]);
+  assert.ok(P.recommend(p, { n: 3 }).length);
+});
+
+test("a full storage gives up saved photos to keep the profile", () => {
+  const data = new Map([["somm.lastScans.v1", JSON.stringify([{ result: {}, dataUrl: "x".repeat(5000) }])]]);
+  const quota = 5100;
+  const localStorage = {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => {
+      const others = [...data].reduce((n, [key, val]) => n + (key === k ? 0 : val.length), 0);
+      if (others + v.length > quota) throw new Error("QuotaExceededError");
+      data.set(k, v);
+    },
+  };
+  const { SommProfile: P } = loadFiles(["data.js", "profile.js"], { localStorage });
+  assert.equal(P.saveProfile(P.defaultProfile()), true);
+  assert.equal(JSON.parse(data.get("somm.lastScans.v1"))[0].dataUrl, null);
+});
+
+test("saving to a blocked storage reports failure instead of throwing", () => {
+  const fail = () => { throw new Error("SecurityError"); };
+  const { SommProfile: P } = loadFiles(["data.js", "profile.js"], {
+    localStorage: { getItem: fail, setItem: fail }, console: { warn() {} },
+  });
+  let told = 0;
+  P.onSaveFailed(() => { told += 1; });
+  assert.equal(P.saveProfile(P.defaultProfile()), false);
+  assert.equal(P.saveSettings({ currency: "$" }), false);
+  assert.equal(told, 2);
+});

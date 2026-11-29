@@ -62,6 +62,23 @@ test("parseWineCards collapses excess blank lines left behind after stripping ca
   assert.ok(!prose.includes("\n\n\n"), "should collapse 3+ newlines down to at most 2");
 });
 
+test("parseWineCards hides a card cut off mid-JSON and keeps the complete ones", () => {
+  const text = [
+    "Two options for you:",
+    '<wine>{"name":"Wine A","type":"red","match":80,"attrs":{}}</wine>',
+    '<wine>{"name":"Wine B","type":"whi',
+  ].join("\n");
+  const { prose, cards } = SommAI.parseWineCards(text);
+  assert.equal(cards.length, 1);
+  assert.equal(prose, "Two options for you:");
+});
+
+test("parseWineCards hides a half-written closing or opening tag at the end", () => {
+  assert.equal(SommAI.parseWineCards('Try this:\n<wine>{"name":"W"}</wi').prose, "Try this:");
+  assert.equal(SommAI.parseWineCards("Try this:\n<win").prose, "Try this:");
+  assert.equal(SommAI.parseWineCards("Keep it < €20").prose, "Keep it < €20");
+});
+
 // ---------- parseScanResult: <scan-result>{...}</scan-result> from the photo-scan flow ----------
 
 test("parseScanResult extracts a valid scan-result JSON block", () => {

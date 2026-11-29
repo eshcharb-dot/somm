@@ -1149,7 +1149,10 @@ async function requestVeraReply(text, image) {
       model: image ? "claude-opus-4-8" : "claude-sonnet-5",
       maxTokens: 1500,
     });
-    const { prose, cards } = SommAI.parseWineCards(res.text);
+    const parsed = SommAI.parseWineCards(res.text);
+    const { cards } = parsed;
+    // A reply that was nothing but a cut-off card would otherwise render as an empty bubble.
+    const prose = parsed.prose || (cards.length ? "" : "I got cut off mid-pour — ask me again?");
     state.chat.push({ role: "assistant", text: prose, cards });
     SommDB.saveMessage("assistant", prose, state.chatMode, cards);
     announceForScreenReader(prose);

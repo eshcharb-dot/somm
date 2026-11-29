@@ -181,7 +181,13 @@ function parseWineCards(text) {
       if (card && card.name) cards.push(card);
     } catch (e) { console.warn("bad wine card", m[1]); }
   }
-  prose = prose.replace(re, "").replace(/\n{3,}/g, "\n\n").trim();
+  prose = prose
+    .replace(re, "")
+    // A reply cut off at max_tokens leaves a card with no closing tag, or half an opening
+    // tag, at the very end: hide it so the user never sees raw JSON.
+    .replace(/<wine>[\s\S]*$|<(?:w|wi|win|wine)$/, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { prose, cards };
 }
 

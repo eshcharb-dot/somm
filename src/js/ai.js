@@ -17,7 +17,21 @@ const BACKEND_URL = window.location.hostname === "localhost"
   : "https://backend-nu-ashen-76.vercel.app";
 
 // ---------- Live FX rates (Frankfurter API, no key required) ----------
-let _fxCache = { rates: null, ts: 0 };
+// The last good rates stay on the device, so an offline launch still converts correctly.
+const FX_KEY = "somm.fx";
+let _fxCache = loadStoredFx();
+
+function validFx(rates) {
+  return !!rates && ["USD", "GBP", "ILS"].every((c) => Number.isFinite(rates[c]) && rates[c] > 0);
+}
+
+function loadStoredFx() {
+  try {
+    const c = JSON.parse(localStorage.getItem(FX_KEY));
+    if (c && validFx(c.rates)) return { rates: { ...c.rates, EUR: 1 }, ts: Number(c.ts) || 0 };
+  } catch (e) { /* unreadable: fetch fresh */ }
+  return { rates: null, ts: 0 };
+}
 
 async function initFxRates() {
   if (_fxCache.rates && Date.now() - _fxCache.ts < 3_600_000) return; // 1-hour cache
@@ -25,7 +39,9 @@ async function initFxRates() {
     const r = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR");
     if (!r.ok) return;
     const d = await r.json();
+    if (!validFx(d.rates)) return;
     _fxCache = { rates: { EUR: 1, ...d.rates }, ts: Date.now() };
+    localStorage.setItem(FX_KEY, JSON.stringify(_fxCache));
   } catch (e) {
     console.warn("FX rates unavailable:", e.message);
   }
@@ -52,7 +68,8 @@ function buildFxBlock(userCurrency) {
     return `1${p.sym} = ${userCurrency}${rate.toFixed(1)}`;
   });
 
-  return `CURRENCY: User's display currency is ${userCurrency}. Live exchange rates today: ${pairs.join(", ")}. Always express prices in ${userCurrency}. When you see a price in another currency, convert it AND show the original in brackets — e.g. "₪108 (€28)". Never show foreign currencies alone.`;
+  const age = Date.now() - _fxCache.ts < 86_400_000 ? "Live exchange rates today" : "Last known exchange rates";
+  return `CURRENCY: User's display currency is ${userCurrency}. ${age}: ${pairs.join(", ")}. Always express prices in ${userCurrency}. When you see a price in another currency, convert it AND show the original in brackets — e.g. "₪108 (€28)". Never show foreign currencies alone.`;
 }
 
 const VERA_SYSTEM_BASE = `You are Vera, the in-app sommelier of "Somm" — a personal AI wine companion.
@@ -424,7 +441,7 @@ function parseScanResult(text) {
 }
 
 // Convert a EUR-denominated price to the user's display currency using cached FX rates.
-// Falls back 1:1 if rates aren't loaded yet (FX fetch is non-blocking).
+// Falls back 1:1 without rates, so label the result with displayCurrency(), never the raw setting.
 function convertFromEUR(amountEUR, currency) {
   const sym2code = { "€": "EUR", "$": "USD", "£": "GBP", "₪": "ILS" };
   const code = sym2code[currency] || "EUR";
@@ -447,4 +464,11 @@ function convertToEUR(amount, currency) {
 
 function getFxRates() { return _fxCache.rates; }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates };
+// The currency money can honestly be shown and edited in: the user's, or € while there is no
+// rate for it (otherwise a € amount would just get relabelled 1:1).
+function displayCurrency(currency) {
+  const code = { "$": "USD", "£": "GBP", "₪": "ILS" }[currency];
+  return code && _fxCache.rates && _fxCache.rates[code] ? currency : "€";
+}
+
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };

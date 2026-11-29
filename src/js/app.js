@@ -84,6 +84,7 @@ window.addEventListener("unhandledrejection", (e) => {
 document.addEventListener("DOMContentLoaded", async () => {
   loadChat();
   SommAI.initFxRates(); // non-blocking — rates cached for prompt injection
+  window.addEventListener("online", () => SommAI.initFxRates());
   if (!state.profile.onboarded) {
     showOnboarding();
   } else {
@@ -353,7 +354,7 @@ function switchTab(tab, fromPopstate) {
 // ============================== WINE CARDS ==============================
 function localCard(wine) {
   // Convert EUR-based price endpoints to the user's display currency.
-  const cur = state.settings.currency;
+  const cur = SommAI.displayCurrency(state.settings.currency);
   const p0 = SommAI.convertFromEUR(wine.price[0], cur);
   const p1 = SommAI.convertFromEUR(wine.price[1], cur);
   return {
@@ -554,7 +555,7 @@ function runStorePicks() {
   });
   // budget.store holds EUR reference values — convert before pairing with the user's currency
   // symbol. Raw numbers next to "₪" showed an Israeli user "₪12–25" for a €12–25 band (~4x off).
-  const cur = state.settings.currency;
+  const cur = SommAI.displayCurrency(state.settings.currency);
   const bLo = SommAI.convertFromEUR(state.profile.budget.store[0], cur);
   const bHi = SommAI.convertFromEUR(state.profile.budget.store[1], cur);
   const intro = document.createElement("div");
@@ -966,17 +967,18 @@ function openScanInChat(img, mode, topPick) {
 
 // ============================== VERA CHAT ==============================
 function chatStarters() {
-  const cur = state.settings.currency;
+  const cur = SommAI.displayCurrency(state.settings.currency);
+  const under = Math.round(SommAI.convertFromEUR(20, cur) / 5) * 5; // about €20
   const p = state.profile;
   const prefersRed = (p.types.red || 0) >= (p.types.white || 0);
   return prefersRed ? [
     "What should I open with pasta tonight?",
-    `Find me a Malbec under ${cur}20`,
+    `Find me a Malbec under ${cur}${under}`,
     "Surprise me — I trust you",
     "What red pairs with lamb?",
   ] : [
     "What should I open with fish tonight?",
-    `Find me a crisp white under ${cur}20`,
+    `Find me a crisp white under ${cur}${under}`,
     "Surprise me — I trust you",
     "What white pairs with seafood?",
   ];
@@ -1214,6 +1216,7 @@ function scrollChat() {
 // ============================== YOU (profile + settings) ==============================
 function renderYou() {
   const p = state.profile;
+  const cur = SommAI.displayCurrency(state.settings.currency);
   const wrap = $("#you-content");
   const conf = SommProfile.confidencePct(p);
   const dimBars = SommProfile.DIM_KEYS.map((k) => `
@@ -1261,14 +1264,15 @@ function renderYou() {
     </section>
 
     <section class="panel">
-      <h3>Budget <span class="muted">(per bottle, in ${esc(state.settings.currency)})</span></h3>
+      <h3>Budget <span class="muted">(per bottle, in ${esc(cur)})</span></h3>
+      ${cur === state.settings.currency ? "" : `<p class="muted small">No ${esc(state.settings.currency)} exchange rate yet, so these are in euros. Go online, then reopen this tab.</p>`}
       <div class="budget-row"><label id="b-store-label">Store</label>
-        <input type="number" id="b-store-min" value="${SommAI.convertFromEUR(p.budget.store[0], state.settings.currency)}" min="1" aria-label="Store budget minimum" aria-describedby="b-store-label"> –
-        <input type="number" id="b-store-max" value="${SommAI.convertFromEUR(p.budget.store[1], state.settings.currency)}" min="1" aria-label="Store budget maximum" aria-describedby="b-store-label">
+        <input type="number" id="b-store-min" value="${SommAI.convertFromEUR(p.budget.store[0], cur)}" min="1" aria-label="Store budget minimum" aria-describedby="b-store-label"> –
+        <input type="number" id="b-store-max" value="${SommAI.convertFromEUR(p.budget.store[1], cur)}" min="1" aria-label="Store budget maximum" aria-describedby="b-store-label">
       </div>
       <div class="budget-row"><label id="b-rest-label">Restaurant</label>
-        <input type="number" id="b-rest-min" value="${SommAI.convertFromEUR(p.budget.restaurant[0], state.settings.currency)}" min="1" aria-label="Restaurant budget minimum" aria-describedby="b-rest-label"> –
-        <input type="number" id="b-rest-max" value="${SommAI.convertFromEUR(p.budget.restaurant[1], state.settings.currency)}" min="1" aria-label="Restaurant budget maximum" aria-describedby="b-rest-label">
+        <input type="number" id="b-rest-min" value="${SommAI.convertFromEUR(p.budget.restaurant[0], cur)}" min="1" aria-label="Restaurant budget minimum" aria-describedby="b-rest-label"> –
+        <input type="number" id="b-rest-max" value="${SommAI.convertFromEUR(p.budget.restaurant[1], cur)}" min="1" aria-label="Restaurant budget maximum" aria-describedby="b-rest-label">
       </div>
       <button class="btn btn-outline" id="b-save">Save budget</button>
     </section>
@@ -1310,24 +1314,27 @@ function renderYou() {
     </section>`;
 
   $("#b-save").addEventListener("click", () => {
-    // Inputs are edited in the user's display currency (labeled above); the engine and quiz
-    // bands are EUR reference values, so convert back on save. Also silently swap inverted
-    // ranges (min > max) rather than saving a band no wine can match.
-    const cur = state.settings.currency;
-    const band = (lo, hi, dLo, dHi) => {
-      let a = SommAI.convertToEUR(Number(lo), cur) || dLo, b = SommAI.convertToEUR(Number(hi), cur) || dHi;
-      return a > b ? [b, a] : [a, b];
+    // Inputs are edited in the currency they were rendered in (`cur`, labeled above); the engine
+    // and quiz bands are EUR reference values, so convert back on save. Also silently swap
+    // inverted ranges (min > max) rather than saving a band no wine can match.
+    const band = (id, stored, defaults) => {
+      const boxes = [$(`#b-${id}-min`), $(`#b-${id}-max`)];
+      // An untouched box keeps its stored value: converting the rounded figure back would drift.
+      const [a, b] = boxes.map((el, i) => el.value === el.defaultValue ? stored[i]
+        : SommAI.convertToEUR(Number(el.value), cur) || defaults[i]);
+      const out = a > b ? [b, a] : [a, b];
+      boxes.forEach((el, i) => { el.value = el.defaultValue = String(SommAI.convertFromEUR(out[i], cur)); });
+      return out;
     };
-    p.budget.store = band($("#b-store-min").value, $("#b-store-max").value, 1, 25);
-    p.budget.restaurant = band($("#b-rest-min").value, $("#b-rest-max").value, 1, 65);
-    $("#b-store-min").value = SommAI.convertFromEUR(p.budget.store[0], cur); $("#b-store-max").value = SommAI.convertFromEUR(p.budget.store[1], cur);
-    $("#b-rest-min").value = SommAI.convertFromEUR(p.budget.restaurant[0], cur); $("#b-rest-max").value = SommAI.convertFromEUR(p.budget.restaurant[1], cur);
+    p.budget.store = band("store", p.budget.store, [1, 25]);
+    p.budget.restaurant = band("rest", p.budget.restaurant, [1, 65]);
     SommProfile.saveProfile(p);
     toast("Budget saved");
   });
   $("#set-save").addEventListener("click", () => {
     state.settings.currency = $("#set-currency").value;
     SommProfile.saveSettings(state.settings);
+    renderYou(); // the budget panel follows the new currency
     toast("Settings saved");
   });
   $("#you-feedback-btn").addEventListener("click", () => {

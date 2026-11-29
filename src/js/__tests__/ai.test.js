@@ -202,3 +202,14 @@ test("imageForChat rebuilds a recent scan's photo from its dataUrl, or sends non
     { b64: "QUJD", mediaType: "image/jpeg", dataUrl: "data:image/jpeg;base64,QUJD", scanMode: "list" });
   assert.equal(SommAI.imageForChat({ dataUrl: "" }, "list"), null);
 });
+
+// ---------- photoErrorMessage: every rejected file gets a next step ----------
+
+test("photoErrorMessage names the problem and what to do", () => {
+  const msg = (type, name, size = 10) => SommAI.photoErrorMessage({ type, name, size });
+  assert.match(msg("image/jpeg", "cloud.jpg", 0), /empty.*download/);
+  assert.match(msg("image/heic", "IMG_1.heic"), /HEIC.*JPEG/);
+  assert.match(msg("", "IMG_2.HEIF"), /HEIC.*JPEG/);
+  assert.match(msg("application/pdf", "menu.pdf"), /not a photo.*JPEG or PNG/);
+  assert.match(msg("image/jpeg", "broken.jpg"), /Couldn't open.*JPEG or PNG/);
+});

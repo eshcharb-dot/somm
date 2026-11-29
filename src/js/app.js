@@ -37,7 +37,8 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.remove("show"), 2600);
+  // longer messages stay up long enough to be read
+  t._timer = setTimeout(() => t.classList.remove("show"), Math.max(2600, msg.length * 70));
 }
 
 function loadChat() {

@@ -25,10 +25,13 @@ const STATIC_ASSETS = [
   "/somm/icon-512.png",
 ];
 
-// Precache static shell on install.
+// Precache static shell on install. "reload" skips the browser's HTTP cache (Pages sends
+// max-age=600), which would otherwise copy the previous deploy's files into the new cache.
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.addAll(STATIC_ASSETS.map((url) => new Request(url, { cache: "reload" })))
+    )
   );
   self.skipWaiting();
 });

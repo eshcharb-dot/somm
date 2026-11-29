@@ -116,6 +116,11 @@ function buildSystemPrompt(profile, mode, currency) {
 const TEXT_TIMEOUT_MS = 30_000;
 const PHOTO_TIMEOUT_MS = 90_000;
 
+// Failures where resending the same request can work; chat offers "tap to retry" on these.
+function retryable(message) {
+  return Object.assign(new Error(message), { retryable: true });
+}
+
 // Call backend AI proxy (no client-side keys needed).
 async function callAI({ messages, system, provider, model, maxTokens }) {
   const controller = new AbortController();
@@ -160,10 +165,12 @@ async function callAI({ messages, system, provider, model, maxTokens }) {
   } catch (err) {
     clearTimeout(timeout);
     if (err.name === "AbortError") {
-      throw new Error("Vera is taking too long — tap to try again.");
+      throw retryable("Vera is taking too long — tap to try again.");
     }
-    if (err.message.includes("fetch")) {
-      throw new Error("Can't reach Vera right now. Check your internet connection and try again.");
+    // A request that never got through is a TypeError whose wording differs per browser
+    // ("Failed to fetch", "Load failed", "network error"), so match on the name.
+    if (err.name === "TypeError") {
+      throw retryable("Can't reach Vera right now. Check your internet connection and try again.");
     }
     throw err;
   }

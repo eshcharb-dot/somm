@@ -164,6 +164,31 @@ test("parseScanResult only reads the first scan-result block if the model repeat
   assert.equal(result.summary, "First");
 });
 
+// ---------- callAI: which failures offer a retry ----------
+
+async function callError(fetch) {
+  const { SommAI: ai } = loadFiles(["data.js", "profile.js", "ai.js"],
+    { fetch, AbortController, setTimeout, clearTimeout });
+  return ai.callAI({ messages: [{ role: "user", content: "hi" }] }).then(
+    () => assert.fail("expected callAI to reject"), (e) => e);
+}
+
+test("callAI marks dropped connections and timeouts as retryable in every browser's wording", async () => {
+  for (const message of ["Failed to fetch", "Load failed", "network error"]) {
+    const err = await callError(async () => { throw new TypeError(message); });
+    assert.match(err.message, /Can't reach Vera/);
+    assert.equal(err.retryable, true);
+  }
+  const abort = await callError(async () => { throw Object.assign(new Error("aborted"), { name: "AbortError" }); });
+  assert.equal(abort.retryable, true);
+});
+
+test("callAI does not offer a retry on a limit reply", async () => {
+  const err = await callError(async () => ({ ok: false, status: 429, json: async () => ({ error: "Daily limit hit" }) }));
+  assert.equal(err.message, "Daily limit hit");
+  assert.ok(!err.retryable);
+});
+
 // ---------- callAI: client-side abort timeout ----------
 
 // Runs callAI against a stubbed fetch and returns the delay it armed its abort timer with.

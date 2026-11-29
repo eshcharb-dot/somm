@@ -33,7 +33,10 @@ async function saveRating(wine, rating, context) {
 // Permanently delete this device's server-side ratings.
 async function deleteMyData() {
   try { await _api("DELETE", "/api/me"); return { ok: true }; }
-  catch (e) { console.warn("db.deleteMyData:", e.message); return { ok: false, error: e.message }; }
+  catch (e) {
+    console.warn("db.deleteMyData:", e.message);
+    return { ok: false, error: e.name === "TypeError" ? "check your connection and try again" : e.message };
+  }
 }
 
 // Write-only error visibility; must never throw or block the UI.

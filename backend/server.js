@@ -224,7 +224,7 @@ const DEFAULT_MAX_TOKENS = 1500;
 const MAX_OUTPUT_TOKENS = 4096;
 const MIN_BUDGET_CHARGE = 1500; // the app never asks for less
 const MAX_MESSAGES = 20; // the app sends at most 12
-const MAX_TEXT_CHARS = 80_000; // system prompt + all message text
+const MAX_TEXT_CHARS = 40_000; // system prompt + all message text
 const MAX_IMAGES = 2; // the app sends at most 1
 
 // Returns an error string for a request the app would never send, otherwise null.

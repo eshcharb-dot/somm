@@ -69,7 +69,7 @@ test("only the app's own models are forwarded; anything else gets the default", 
 }));
 
 test("oversized or unexpected input is rejected before it is charged or forwarded", () => withServer(async ({ post, charged }) => {
-  const big = "x".repeat(80_001);
+  const big = "x".repeat(40_001);
   const bad = [
     { messages: [] },
     { messages: [{ role: "user", content: big }] },

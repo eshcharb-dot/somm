@@ -13,7 +13,7 @@
   - **Tonight** — what to open at home + food pairing (works fully offline via the local engine)
   - **Store** — snap a shelf or bottle photo → best buys for your palate and budget
   - **Restaurant** — snap the wine list or menu → best value picks for your meal
-- **Photo analysis** — bottle, shelf, wine list, or food menu. Uses **Groq** (free tier) by default, or **Claude** (premium) if you bring your key.
+- **Photo analysis** — bottle, shelf, wine list, or food menu. Uses **Claude** through the backend proxy; nobody needs their own API key.
 
 ## Setup (instant)
 
@@ -42,7 +42,7 @@ Static PWA frontend (no build) plus a small Express backend proxy (`backend/`) t
 ```
 src/
   index.html      app shell, 4 tabs, onboarding screen
-  css/app.css     dark-cellar design system (Fraunces + Karla)
+  css/app.css     light-theme design system (Fraunces + Karla)
   js/data.js      48 wine styles w/ attribute vectors, pairing synonyms, quiz, cheat sheet
   js/profile.js   taste engine: quiz→profile, rating→learning, local recommender
   js/ai.js        AI layer (calls backend /api/ai endpoint), Vera system prompt, image downscale
@@ -58,7 +58,7 @@ backend/
 - **API keys never touch the frontend** — backend holds them securely
 - AI replies embed `<wine>{json}</wine>` cards parsed into rateable UI cards
 - Photos downscaled client-side to ≤1568px, base64 sent via backend
-- Backend enforces 100 req/minute per IP to prevent abuse
+- Backend enforces 100 req/minute per IP, a daily token budget and request size caps
 
 ## Dev
 
@@ -75,8 +75,9 @@ dev-browser --headless run output/browser-test.js
 dev-browser --headless run output/pairing-test.js
 ```
 
-Both suites run automatically in CI on every push/PR (`.github/workflows/ci.yml`), and
-`backend/` auto-deploys with a post-deploy smoke test on every push to `main`
-(`.github/workflows/deploy-backend.yml` — see [DEPLOYMENT.md](DEPLOYMENT.md)).
+Both suites run in CI on pushes to `main` and on PRs (`.github/workflows/ci.yml`).
 
-Deployed via GitHub Pages from the `gh-pages` branch (`git subtree push --prefix src origin gh-pages`).
+Deploys happen on push to `main`: Vercel's Git integration deploys `backend/` to production
+(it does not wait for CI), and `.github/workflows/deploy-frontend.yml` publishes `src/` to
+GitHub Pages (`gh-pages` branch). After a backend change, check the live service with
+`node backend/scripts/smoke-test.js <url>` — see [DEPLOYMENT.md](DEPLOYMENT.md).

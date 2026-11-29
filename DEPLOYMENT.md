@@ -14,38 +14,22 @@ Backend Server (Express)
 Claude / Groq API (your paid key, kept secret)
 ```
 
-## Auto-deploy (recommended — keeps production from drifting behind the repo)
+## Auto-deploy (how production is deployed)
 
-`.github/workflows/deploy-backend.yml` deploys `backend/` to Vercel automatically on every push
-to `main` that touches `backend/`: it runs the backend test suite as a pre-deploy gate, deploys,
-then runs `backend/scripts/smoke-test.js` against the **live** deployment (checks that a request
-with no shared token is rejected 403/503, and that a cross-origin CORS preflight is blocked) —
-so a stale or misconfigured deploy fails the workflow loudly instead of silently running in
-production for weeks (which is what happened before this existed).
+The Vercel project is connected to the GitHub repo (Root Directory `backend`), so **every push to
+`main` deploys the backend to production**. No GitHub Actions secrets are needed. This path does
+not wait for CI and does not smoke-test, so run `npm test` in `backend/` before pushing and
+`node backend/scripts/smoke-test.js <url>` after.
 
-One-time setup:
+Set the backend env vars (below) in the Vercel project dashboard — they're never read from the
+repo/CI.
 
-1. `cd backend && vercel link` (creates `backend/.vercel/project.json` — not committed, see
-   `.gitignore`) and note the `orgId`/`projectId` it prints.
-2. In the GitHub repo, add these under **Settings → Secrets and variables → Actions**:
-   - `VERCEL_TOKEN` — from https://vercel.com/account/tokens
-   - `VERCEL_ORG_ID` — from step 1
-   - `VERCEL_PROJECT_ID` — from step 1
-3. Set the backend env vars (below) directly in the Vercel project dashboard — they're never
-   read from the repo/CI.
+`.github/workflows/deploy-backend.yml` is optional and manual (`workflow_dispatch`): tests,
+deploy, then a live smoke test. It only works once the repo secrets `VERCEL_TOKEN`,
+`VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` are set (the last two come from
+`cd backend && vercel link`). They are currently not set.
 
-**Alternative to steps 1-2**: Vercel's native GitHub integration (`vercel git connect` from
-`backend/`, or Project Settings → Git in the dashboard) deploys on push without any GitHub
-Actions secrets at all — Vercel's own systems watch the repo directly. This is live as of
-2026-07-03: the project is Git-connected with Root Directory set to `backend`, confirmed working
-via a real push. The two mechanisms are independent; deploy-backend.yml's pre-deploy test gate
-and post-deploy smoke test don't run for git-integration deploys, so keep that workflow too if
-you want that safety net on top of the automatic deploy.
-
-After that, every push to `main` touching `backend/` redeploys automatically. You can also
-trigger it manually from the Actions tab (`workflow_dispatch`).
-
-`.github/workflows/deploy-frontend.yml` does the same for `src/`, and additionally stamps
+`.github/workflows/deploy-frontend.yml` auto-deploys `src/` to GitHub Pages on push, and additionally stamps
 `src/sw.js`'s `CACHE_NAME` with the deploying commit SHA before publish (see the "Stamp service
 worker cache with build SHA" step). This is load-bearing: a service worker's bytes must change
 for the browser to re-run install/activate at all, so if `CACHE_NAME` ever stops changing on
@@ -58,7 +42,7 @@ tell. **CI checklist — if you ever touch `src/sw.js` or the deploy workflow:**
 - After deploying, confirm in devtools (Application → Service Workers) that a new SW installs
   and the old cache is evicted, on a browser tab that already had the app installed pre-deploy.
 
-## Option 1: Manual deploy to Vercel (initial setup, or if you're not using the GitHub Action)
+## Option 1: Manual deploy to Vercel (initial setup of your own copy)
 
 Vercel handles Node.js backends and free tier has enough capacity for a small app.
 
@@ -160,8 +144,9 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
   logic, rating learning, wine-card/scan-result parsing).
 - Both run in CI on every push/PR via `.github/workflows/ci.yml`.
 - `node backend/scripts/smoke-test.js <url>` — post-deploy smoke test against a **live**
-  backend URL (used automatically by `deploy-backend.yml`, see above): confirms a request
-  without the shared token is rejected and that cross-origin CORS is blocked.
+  backend URL (also the last step of `deploy-backend.yml`): checks `/health`, that a request
+  without the shared token is rejected, one real AI reply (small spend), and that cross-origin
+  CORS is blocked.
 
 ## Security Notes
 
@@ -181,7 +166,8 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
 - `ANTHROPIC_API_KEY` and/or `GROQ_API_KEY` — at least one AI provider
 - `SOMM_TOKEN` — shared secret checked against the client's `x-somm-token` header;
   requests are now **rejected** if this is unset, rather than silently allowed through
-- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — durable, cross-instance rate
+- `KV_REST_API_URL` / `KV_REST_API_TOKEN` (set by the Vercel Marketplace Upstash integration;
+  the older `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work) — durable, cross-instance rate
   limiting and per-day token budget enforcement. Required in production (Vercel); without
   them the backend refuses requests instead of silently falling back to a per-instance
   in-memory limiter that doesn't actually cap anything on serverless
@@ -209,8 +195,7 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
 
 - [x] Redis-based rate limiting (Upstash, required in production — see Security Notes)
 - [x] Per-user/day token budget, scoped by verified Supabase session JWT when present
-- [x] Git-based auto-deploy + post-deploy smoke test (see "Auto-deploy" above) so a stale/
-      insecure deployment can't silently persist
+- [x] Git-based auto-deploy (see "Auto-deploy" above) + scheduled live health check
 - [x] Automated test coverage for the cost-control logic (rate limit / daily budget / JWT
       verification), wired into CI alongside the frontend suite
 - [ ] Full backend enforcement that EVERY request carries a verified Supabase JWT (currently

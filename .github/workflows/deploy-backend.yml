@@ -1,22 +1,15 @@
 name: Deploy Backend
 
-# Git-based auto-deploy for backend/ — closes the "deploy drift" gap where the beta-hardening
-# server.js (fail-closed on missing SOMM_TOKEN/Upstash, CORS lock, rate limiting) could sit in
-# the repo for weeks without ever reaching production, because nothing actually redeployed on
-# push. Every push to main that touches backend/ now: runs the cost-control test suite as a
-# pre-deploy gate, deploys to Vercel, then smoke-tests the LIVE deployment — so a stale or
-# misconfigured deploy fails this workflow loudly instead of silently persisting.
+# Manual-only backend deploy. Production deploys come from Vercel's Git integration (every push
+# to main), so this workflow has no push trigger: the repo secrets below are not set, by choice
+# (Q-PR002-005), and a push-triggered run could only fail. To use it (test gate, deploy, live
+# smoke test), set the secrets and run it from the Actions tab.
 #
 # Required repo secrets (Settings → Secrets and variables → Actions):
 #   VERCEL_TOKEN       — https://vercel.com/account/tokens
 #   VERCEL_ORG_ID       — from `vercel project ls` / project Settings → General, or run
 #   VERCEL_PROJECT_ID   — `vercel link` once locally from backend/ and read .vercel/project.json
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - ".github/workflows/deploy-backend.yml"
   workflow_dispatch: {}
 
 jobs:

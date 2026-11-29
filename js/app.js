@@ -836,6 +836,15 @@ function renderScanRecent() {
   }));
 }
 
+let srPrevFocus = null; // element to return focus to when the result screen closes
+
+// The result screen is re-rendered in place, which destroys whatever was focused inside it.
+// Moving focus to the new content keeps keyboard users on the screen and gets the outcome read out.
+function focusScanResult(el) {
+  if (el !== $("#screen-scan-result")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+}
+
 function showScanResultScreen(img, mode, result) {
   const screen = $("#screen-scan-result");
   const modeLabel = { bottle: "Bottle", shelf: "Shelf Scan", list: "Wine List", menu: "Food Menu" }[mode] || "Scan";
@@ -843,7 +852,9 @@ function showScanResultScreen(img, mode, result) {
   // entry on the transition INTO the screen, not on every re-render — otherwise each loading ->
   // result swap would stack a redundant entry.
   const wasHidden = screen.hidden;
+  if (wasHidden) srPrevFocus = document.activeElement;
   screen.hidden = false;
+  $("#screen-main").inert = true; // keeps Tab and screen readers off the page underneath
   if (wasHidden) history.pushState({ sommOverlay: "scanresult" }, "");
 
   // Any previous loading rotation is no longer relevant once we re-render (whether that's a
@@ -886,6 +897,7 @@ function showScanResultScreen(img, mode, result) {
     // runScanAnalysis checks scanAbortToken before acting on the result, so it resolves
     // quietly in the background instead of yanking the user back into this screen.
     $("#sr-back").addEventListener("click", closeScanResultScreen);
+    focusScanResult(screen);
     return;
   }
 
@@ -924,6 +936,7 @@ function showScanResultScreen(img, mode, result) {
       const fbResult = await SommDB.saveFeedback(msg, `scan-error:${mode}`, "scan");
       toast(fbResult.ok ? "Thanks — got it ✓" : "Couldn't send that. Your note is saved: tap “Something off?” to try again.");
     });
+    focusScanResult($(".sr-error p", screen));
     return;
   }
 
@@ -953,6 +966,7 @@ function showScanResultScreen(img, mode, result) {
 
   $("#sr-back").addEventListener("click", closeScanResultScreen);
   $("#sr-chat-cta").addEventListener("click", () => openScanInChat(img, mode, picks[0]));
+  focusScanResult($(".sr-summary", screen));
 }
 
 function srPickCard(pick, context) {
@@ -1002,9 +1016,14 @@ function hideScanResultScreen() {
     state.scanLoadingTimer = null;
   }
   $("#screen-scan-result").hidden = true;
+  $("#screen-main").inert = false;
   // fromPopstate=true here too — this is just restoring the tab underneath the overlay, not a
   // real navigation, so it must not push another history entry (see switchTab/bindBackButton).
   switchTab("scan", true);
+  // A "Recent scans" button is rebuilt by switchTab, so fall back to the first scan tile.
+  const back = srPrevFocus && srPrevFocus.isConnected && srPrevFocus !== document.body ? srPrevFocus : $(".scan-tile");
+  back.focus({ preventScroll: true });
+  srPrevFocus = null;
 }
 
 // UI-triggered close (back button in the screen, "try in chat" fallback, etc.) — as opposed to
@@ -1558,6 +1577,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#src-gallery").addEventListener("click", () => { closeScanSourceChooser(); $("#scan-input").click(); });
   $("#src-cancel").addEventListener("click", () => closeScanSourceChooser());
   $("#src-close").addEventListener("click", () => closeScanSourceChooser());
+  // Must stay registered before the two dialog key handlers: they close their dialog on Escape,
+  // and this one would then see it hidden and close the result screen with the same key press.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !$("#src-modal").hidden || !$("#dlg-modal").hidden) return;
+    closeScanResultScreen();
+  });
   document.addEventListener("keydown", (e) => {
     if ($("#src-modal").hidden) return;
     if (e.key === "Escape") { closeScanSourceChooser(); return; }

@@ -140,7 +140,7 @@
 </div>
 
 <!-- ====================== SCAN RESULT SCREEN ====================== -->
-<div id="screen-scan-result" hidden></div>
+<div id="screen-scan-result" role="dialog" aria-modal="true" aria-label="Scan result" tabindex="-1" hidden></div>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -178,7 +178,7 @@
   <div class="dlg-card" role="alertdialog" aria-modal="true" aria-labelledby="dlg-message" tabindex="-1">
     <p id="dlg-message"></p>
     <div id="dlg-input-wrap" hidden>
-      <textarea class="input" id="dlg-input" rows="3" maxlength="2000"></textarea>
+      <textarea class="input" id="dlg-input" rows="3" maxlength="2000" aria-labelledby="dlg-message"></textarea>
     </div>
     <div class="dlg-actions">
       <button class="btn-ghost" id="dlg-cancel" type="button">Cancel</button>

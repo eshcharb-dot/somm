@@ -11,7 +11,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Offline currency: reproduce headless whether a non-EUR budget shown or saved with no FX rates is converted 1:1 (convertFromEUR / convertToEUR fall back); if so keep the last rates in localStorage.
+- [x] (2026-11-29) Offline currency (reproduced headless): with no FX rates a ₪ user saw €12–25 labelled ₪12–25, and a Save after rates arrived could shrink the stored budget 4x. Now the last rates are kept on the device and refreshed on reconnect, amounts stay in € (with a note) until a rate exists, untouched budget boxes keep their value, a currency change redraws the budget panel, and the "under 20" starter is converted. Tests 45/45, CI + Pages green, 3e44d5c live and checked headless with stubbed rates. Not tried on a real phone.
 - [ ] Offline ratings: a rating made with no network updates the on-device profile but never reaches the backend; queue unsent ratings and send them once back online (mind Delete my server data: it must clear the queue).
 - [x] (2026-11-29) Offline pass (headless, AI stubbed or unreachable, no paid calls): app shell loads offline, scan already had Try again; a chat message sent offline was a dead end (no retry, even once back online). Now dropped connections offer tap to retry, Safari/other wordings ("Load failed") get the same friendly message, and Delete my server data no longer says "Failed to fetch". Tests 41/41, CI + Pages green, ae747f0 live and checked on Pages with stubbed backend calls. Not tried on a real phone or real Safari.
 - [x] (2026-11-29) Photo input robustness (headless, no paid calls): text/PDF/empty/HEIC files all said only "Couldn't read that image." for 2.6s; now each says what to do and stays up longer, the toast is no longer squeezed to half the screen, transparent images flatten to white (were black), very thin images no longer encode empty; a 48MP JPEG was already fine. Tests 39/39, CI + Pages green, 615e9ae live and checked at 360px. HEIC tested with a stub file; no real phone photo tried.
@@ -91,6 +91,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 21:05 — FX rates now survive offline launches and euros are never shown under another currency symbol; tests 45/45, 3e44d5c live and verified headless.
 - 2026-11-29 20:42 — Offline pass: chat messages that fail on a dropped connection now offer tap to retry; tests 41/41, ae747f0 live and verified headless.
 - 2026-11-29 20:39 — Unopenable photos now say what to do, transparent images flatten to white, toast fits the phone width; tests 39/39, 615e9ae live and verified headless.
 - 2026-11-29 20:36 — Pending Vera replies keep their typing dots and block a second parallel request; tests 38/38, 705598f live and verified headless.
@@ -100,4 +101,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 13:18 — Service worker precache no longer picks up stale files from the browser HTTP cache; reproduced and verified locally, tests 35/35, 38b3c53 live on Pages.
 - 2026-11-29 13:12 — Chat history now includes earlier wine cards and skips error bubbles; tests 35/35, 7910286 live, checked on Pages with a stubbed AI.
 - 2026-11-29 13:05 — Cut-off wine cards no longer show raw JSON in chat; tests 31/31, c1bd8ab live, checked on Pages with a stubbed reply.
-- 2026-11-29 12:30 — Turned Sonnet 5 thinking off for text chat (was on by default) and dropped Groq from the privacy page; tests 31/31 + 29/29, 6522632 live, smoke 4/4.

@@ -6,33 +6,38 @@
 
 const http = require("http");
 
-// Minimal fake Upstash REST API backing GET /incr/:key, /incrby/:key/:amount, /expire/:key/:ttl
-// — the only three calls server.js makes (see upstashIncr/upstashIncrBy in server.js).
-function startFakeUpstash({ fail = false } = {}) {
+// Minimal fake Upstash REST API: POST / with one command array, or POST /multi-exec with a list
+// of them, covering only the commands server.js sends. `failExpire` makes that many EXPIRE calls
+// return an error reply.
+function startFakeUpstash({ fail = false, errorReply = false, failExpire = 0 } = {}) {
   const counters = new Map();
   const lists = new Map();
+  const ttls = new Map();
+  const run = ([cmd, key, ...rest]) => {
+    const list = lists.get(key) || [];
+    if (cmd === "INCRBY") { counters.set(key, (counters.get(key) || 0) + Number(rest[0])); return { result: counters.get(key) }; }
+    if (cmd === "TTL") return { result: !counters.has(key) ? -2 : ttls.has(key) ? ttls.get(key) : -1 };
+    if (cmd === "EXPIRE") {
+      if (failExpire > 0) { failExpire--; return { error: "ERR expire failed" }; }
+      ttls.set(key, Number(rest[0]));
+      return { result: 1 };
+    }
+    if (cmd === "LPUSH") { list.unshift(rest[0]); lists.set(key, list); return { result: list.length }; }
+    if (cmd === "LTRIM") { lists.set(key, list.slice(Number(rest[0]), Number(rest[1]) + 1)); return { result: "OK" }; }
+    if (cmd === "DEL") { lists.delete(key); return { result: 1 }; }
+    return { error: `ERR unknown command ${cmd}` };
+  };
   const server = http.createServer((req, res) => {
-    if (!fail && req.method === "POST") {
-      // Command form: POST / with a JSON array body, e.g. ["LPUSH", key, value].
-      let raw = "";
-      req.on("data", (c) => (raw += c));
-      req.on("end", () => {
-        res.setHeader("content-type", "application/json");
-        const [cmd, key, ...rest] = JSON.parse(raw);
-        const list = lists.get(key) || [];
-        let result = 1;
-        if (cmd === "LPUSH") { list.unshift(rest[0]); lists.set(key, list); result = list.length; }
-        else if (cmd === "LTRIM") { lists.set(key, list.slice(Number(rest[0]), Number(rest[1]) + 1)); result = "OK"; }
-        else if (cmd === "DEL") { lists.delete(key); }
-        res.end(JSON.stringify({ result }));
-      });
+    if (errorReply) {
+      // A reachable store that refuses the command (quota used up, bad token): valid JSON, no result.
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "ERR max requests limit exceeded" }));
       return;
     }
     if (fail) {
       // Simulate a real outage (connection reset), not just a non-2xx JSON error — server.js's
-      // upstashIncr/upstashIncrBy don't check res.ok before parsing, so a clean JSON error body
-      // would silently parse to `{result: undefined}` instead of exercising the catch/"unavailable"
-      // path. A destroyed socket reliably makes the fetch() call itself throw.
+      // error replies are covered separately by `errorReply`. A destroyed socket makes the fetch()
+      // call itself throw.
       //
       // A socket destroyed mid-request can still emit its own async 'error' event (e.g. ECONNRESET
       // racing the destroy() call) — with zero listeners, Node treats that as an uncaught exception
@@ -44,34 +49,19 @@ function startFakeUpstash({ fail = false } = {}) {
       req.socket.destroy();
       return;
     }
-    res.setHeader("content-type", "application/json");
-    const parts = new URL(req.url, "http://localhost").pathname.split("/").filter(Boolean);
-    if (parts[0] === "incr") {
-      const key = decodeURIComponent(parts[1]);
-      const count = (counters.get(key) || 0) + 1;
-      counters.set(key, count);
-      res.end(JSON.stringify({ result: count }));
-      return;
-    }
-    if (parts[0] === "incrby") {
-      const key = decodeURIComponent(parts[1]);
-      const amount = Number(parts[2]) || 0;
-      const total = (counters.get(key) || 0) + amount;
-      counters.set(key, total);
-      res.end(JSON.stringify({ result: total }));
-      return;
-    }
-    if (parts[0] === "expire") {
-      res.end(JSON.stringify({ result: 1 }));
-      return;
-    }
-    res.statusCode = 404;
-    res.end(JSON.stringify({ error: "not found" }));
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const body = JSON.parse(raw);
+      const reply = req.url === "/multi-exec" ? body.map(run) : run(body);
+      res.writeHead(reply.error ? 400 : 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(reply));
+    });
   });
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
-      resolve({ server, url: `http://127.0.0.1:${port}`, counters, lists });
+      resolve({ server, url: `http://127.0.0.1:${port}`, counters, lists, ttls });
     });
   });
 }

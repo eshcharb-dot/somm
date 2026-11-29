@@ -69,31 +69,19 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000).unref?.();
 
-async function upstashIncr(key, ttlSeconds) {
-  const incrRes = await fetch(`${UPSTASH_URL}/incr/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-  });
-  const { result: count } = await incrRes.json();
-  if (count === 1) {
-    fetch(`${UPSTASH_URL}/expire/${encodeURIComponent(key)}/${ttlSeconds}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    }).catch(() => {});
-  }
-  return count;
+// Adds `amount` to the counter at `key` and makes sure the key expires. Throws on any Upstash
+// failure, including an error *reply*, so callers report "unavailable" rather than reading a
+// missing count as a hit cap.
+async function upstashIncrBy(key, amount, ttlSeconds) {
+  const [incr, ttl] = await upstashPost("/multi-exec", [["INCRBY", key, String(amount)], ["TTL", key]]);
+  if (!Number.isInteger(incr?.result)) throw new Error("Upstash returned no count");
+  // -1 = no expiry: a new key, or one whose EXPIRE failed earlier (so every hit retries until it
+  // sticks, and a per-minute counter can't stay over the cap forever).
+  if (ttl?.result === -1) await upstashCmd(["EXPIRE", key, String(ttlSeconds)]);
+  return incr.result;
 }
 
-async function upstashIncrBy(key, amount, ttlSeconds) {
-  const res = await fetch(`${UPSTASH_URL}/incrby/${encodeURIComponent(key)}/${amount}`, {
-    headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-  });
-  const { result: total } = await res.json();
-  if (total === amount) {
-    fetch(`${UPSTASH_URL}/expire/${encodeURIComponent(key)}/${ttlSeconds}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    }).catch(() => {});
-  }
-  return total;
-}
+function upstashIncr(key, ttlSeconds) { return upstashIncrBy(key, 1, ttlSeconds); }
 
 // Returns { ok, reason }. reason "unavailable" means there's no durable store on a serverless
 // deployment — the caller MUST treat this as a hard failure (503), not silently let the
@@ -315,16 +303,21 @@ async function callGroq(messages, system, model, maxTokens) {
 const DEVICE_ID_RE = /^[0-9a-f-]{36}$/;
 const MAX_STORE_BODY_BYTES = 8 * 1024;
 
-async function upstashCmd(args) {
-  const r = await fetch(UPSTASH_URL, {
+// path "" takes one command (reply: {result}), "/multi-exec" a list of them (reply: one
+// {result} or {error} per command).
+async function upstashPost(path, body) {
+  const r = await fetch(`${UPSTASH_URL}${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify(args),
+    body: JSON.stringify(body),
   });
   const data = await r.json();
-  if (!r.ok || data.error) throw new Error(data.error || `Upstash ${r.status}`);
-  return data.result;
+  const failed = [].concat(data).find((d) => d?.error);
+  if (!r.ok || failed) throw new Error(failed?.error || `Upstash ${r.status}`);
+  return data;
 }
+
+async function upstashCmd(args) { return (await upstashPost("", args)).result; }
 
 function clip(v, n) { return typeof v === "string" ? v.slice(0, n) : ""; }
 

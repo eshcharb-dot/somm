@@ -126,3 +126,43 @@ test("checkDailyBudget: different identities are tracked as independent budgets"
     await closeServer(upstash.server);
   }
 });
+
+// ---------- Upstash error replies ----------
+
+for (const [name, check] of [
+  ["checkRateLimit", (s) => s.checkRateLimit("ip:8.8.8.8")],
+  ["checkDailyBudget", (s) => s.checkDailyBudget("ip:8.8.8.8", 100, 1000)],
+]) {
+  test(`${name}: an Upstash error reply reads as unavailable, not as a hit cap`, async () => {
+    const upstash = await startFakeUpstash({ errorReply: true });
+    const server = freshServer({
+      VERCEL: "1", UPSTASH_REDIS_REST_URL: upstash.url, UPSTASH_REDIS_REST_TOKEN: "test-token",
+      KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined,
+    });
+    try {
+      assert.deepEqual(await check(server), { ok: false, reason: "unavailable" });
+    } finally {
+      await closeServer(upstash.server);
+    }
+  });
+}
+
+test("limiter counters get a TTL, and a failed EXPIRE is retried on the next hit", async () => {
+  const upstash = await startFakeUpstash({ failExpire: 1 });
+  const { checkRateLimit, checkDailyBudget } = freshServer({
+    VERCEL: "1", UPSTASH_REDIS_REST_URL: upstash.url, UPSTASH_REDIS_REST_TOKEN: "test-token",
+    KV_REST_API_URL: undefined, KV_REST_API_TOKEN: undefined,
+  });
+  try {
+    const key = "somm:ratelimit:ip:7.7.7.7";
+    assert.deepEqual(await checkRateLimit("ip:7.7.7.7"), { ok: false, reason: "unavailable" });
+    assert.equal(upstash.ttls.has(key), false);
+    assert.equal((await checkRateLimit("ip:7.7.7.7")).ok, true);
+    assert.equal(upstash.ttls.get(key), 60);
+    await checkDailyBudget("ip:7.7.7.7", 100, 1000);
+    const dayKey = [...upstash.ttls.keys()].find((k) => k.startsWith("somm:daybudget:"));
+    assert.equal(upstash.ttls.get(dayKey), 26 * 60 * 60);
+  } finally {
+    await closeServer(upstash.server);
+  }
+});

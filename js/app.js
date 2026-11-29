@@ -109,9 +109,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 const AUTO_RELOAD_KEY = "somm.autoReloadAt";
 const RESUME_KEY = "somm.resumeAfterUpdate";
 
-// The reload onto a new version should come back to the tab and chat mode that were open.
+// The reload onto a new version should come back to the tab and chat mode that were open, with
+// any text typed but not yet sent.
 function reloadForUpdate() {
-  sessionStorage.setItem(RESUME_KEY, JSON.stringify({ tab: state.tab, chatMode: state.chatMode }));
+  sessionStorage.setItem(RESUME_KEY, JSON.stringify({
+    tab: state.tab, chatMode: state.chatMode,
+    chatText: $("#chat-input").value, dishText: $("#tonight-food").value,
+  }));
   location.reload();
 }
 
@@ -120,9 +124,12 @@ function restoreAfterUpdate() {
   const saved = sessionStorage.getItem(RESUME_KEY);
   if (!saved) return;
   sessionStorage.removeItem(RESUME_KEY);
-  const { tab, chatMode } = JSON.parse(saved);
+  const { tab, chatMode, chatText, dishText } = JSON.parse(saved);
   state.tab = tab;
   state.chatMode = chatMode;
+  // "" also covers a state saved by the previous version, which had no text fields.
+  $("#chat-input").value = chatText || "";
+  $("#tonight-food").value = dishText || "";
 }
 
 function bindAppUpdates() {

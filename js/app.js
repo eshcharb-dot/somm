@@ -1078,7 +1078,8 @@ function retryVeraMessage(failedMsg) {
   const idx = state.chat.indexOf(failedMsg);
   if (idx !== -1) state.chat.splice(idx, 1);
   renderChat();
-  requestVeraReply(failedMsg.retryText, failedMsg.retryImage);
+  // Retrying an older failure must send the chat as it stood then, ending on that question.
+  requestVeraReply(failedMsg.retryText, failedMsg.retryImage, idx === -1 ? undefined : idx);
 }
 
 async function sendToVera(text, image) {
@@ -1092,7 +1093,7 @@ async function sendToVera(text, image) {
 
 // Does the actual AI call + typing indicator + error handling. Split out from sendToVera so
 // retryVeraMessage can re-run just this part without re-pushing the user's message.
-async function requestVeraReply(text, image) {
+async function requestVeraReply(text, image, upTo) {
   // Capture BEFORE disabling the input below — refocusing unconditionally in `finally`
   // re-opened the software keyboard over the reply the user is about to read, even when the
   // message came from a starter chip or scan handoff where they never touched the keyboard.
@@ -1122,21 +1123,8 @@ async function requestVeraReply(text, image) {
   }, 4000);
 
   try {
-    // Build API messages from recent history (text-only for old turns).
-    const recent = state.chat.slice(-12);
-    const apiMessages = recent.map((m, i) => {
-      const isLast = i === recent.length - 1;
-      if (m.role === "user" && isLast && image) {
-        return {
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.b64 } },
-            { type: "text", text: `${scanModeNote(image.scanMode)}\n\n${m.text}` },
-          ],
-        };
-      }
-      return { role: m.role, content: (m.dataUrl ? "[photo sent earlier] " : "") + (m.text || "…") };
-    });
+    const apiMessages = SommAI.historyForModel(
+      state.chat.slice(0, upTo), image, image ? scanModeNote(image.scanMode) : "");
 
     const system = SommAI.buildSystemPrompt(state.profile, state.chatMode, state.settings.currency);
     // Vision needs Opus; plain-text chat turns run on the cheaper Sonnet tier — same

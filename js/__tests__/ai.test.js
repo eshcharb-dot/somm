@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadFiles } = require("./loadModule");
+const { loadFiles, makeLocalStorage } = require("./loadModule");
 
 // ai.js only needs `window.location.hostname` at load time (see loadModule's sandbox) — the
 // parsers under test (parseWineCards, parseScanResult) touch nothing else browser-specific.
@@ -237,4 +237,45 @@ test("photoErrorMessage names the problem and what to do", () => {
   assert.match(msg("", "IMG_2.HEIF"), /HEIC.*JPEG/);
   assert.match(msg("application/pdf", "menu.pdf"), /not a photo.*JPEG or PNG/);
   assert.match(msg("image/jpeg", "broken.jpg"), /Couldn't open.*JPEG or PNG/);
+});
+
+// ---------- FX rates: remembered across launches, never faked ----------
+
+const RATES = { USD: 1.1, GBP: 0.86, ILS: 4 };
+const loadAI = (storage, fetch) => loadFiles(["data.js", "profile.js", "ai.js"], { localStorage: storage, ...(fetch ? { fetch } : {}) }).SommAI;
+
+test("displayCurrency stays in euros until there is a rate for the user's currency", () => {
+  const ai = loadAI(makeLocalStorage());
+  assert.deepEqual(["€", "$", "£", "₪"].map(ai.displayCurrency), ["€", "€", "€", "€"]);
+});
+
+test("fetched FX rates are stored and used by the next launch with no network", async () => {
+  const storage = makeLocalStorage();
+  await loadAI(storage, async () => ({ ok: true, json: async () => ({ rates: RATES }) })).initFxRates();
+  const offline = loadAI(storage);
+  assert.equal(offline.displayCurrency("₪"), "₪");
+  assert.equal(offline.convertFromEUR(12, "₪"), 48);
+  assert.equal(offline.convertToEUR(100, "₪"), 25);
+});
+
+test("old stored rates still convert but are not described as today's; bad data is ignored", async () => {
+  const storage = makeLocalStorage();
+  storage.setItem("somm.fx", JSON.stringify({ rates: RATES, ts: 1 }));
+  const ai = loadAI(storage);
+  await ai.initFxRates(); // refresh fails (fetch rejects), stored rates survive
+  const prompt = ai.buildSystemPrompt(loadFiles(["data.js", "profile.js"]).SommProfile.defaultProfile(), "chat", "₪");
+  assert.match(prompt, /Last known exchange rates/);
+  assert.equal(ai.convertFromEUR(10, "₪"), 40);
+  for (const bad of ["not json", "null", JSON.stringify({ rates: { ILS: "4" } })]) {
+    storage.setItem("somm.fx", bad);
+    assert.equal(loadAI(storage).displayCurrency("₪"), "€");
+  }
+});
+
+test("a rates response missing a currency does not replace good stored rates", async () => {
+  const storage = makeLocalStorage();
+  storage.setItem("somm.fx", JSON.stringify({ rates: RATES, ts: 1 }));
+  const ai = loadAI(storage, async () => ({ ok: true, json: async () => ({}) }));
+  await ai.initFxRates();
+  assert.equal(ai.convertFromEUR(10, "₪"), 40);
 });

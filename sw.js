@@ -9,7 +9,7 @@
 // live when they first installed the PWA, no matter how many fixes ship after that. If you
 // ever see the literal token below in production, the stamp step didn't run — treat that as a
 // deploy bug, not a working cache name.
-const CACHE_NAME = "somm-ae747f03927fd4d56527c45684a9b2ced6826abb";
+const CACHE_NAME = "somm-3e44d5cabecda14f28fd386541844491ebe25c3e";
 
 const STATIC_ASSETS = [
   "/somm/",

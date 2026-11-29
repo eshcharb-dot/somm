@@ -800,7 +800,7 @@ function showScanResultScreen(img, mode, result) {
       const sub = $("#sr-loading-sub");
       if (sub) sub.textContent = loadMsgs[loadIdx];
     }, 4000);
-    // Scanned the wrong thing? Bail without waiting out the up-to-~30s analysis. The in-flight
+    // Scanned the wrong thing? Bail without waiting out the analysis (up to 90s, see ai.js). The in-flight
     // fetch itself isn't aborted (no AbortController plumbed through SommAI.callAI), but
     // runScanAnalysis checks scanAbortToken before acting on the result, so it resolves
     // quietly in the background instead of yanking the user back into this screen.

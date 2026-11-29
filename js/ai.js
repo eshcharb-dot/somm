@@ -110,11 +110,19 @@ function buildSystemPrompt(profile, mode, currency) {
   ].join("\n\n");
 }
 
+// Photo requests go to Opus vision with a much larger reply than a text chat turn, so they get
+// a longer wait. Aborting early doesn't stop the backend: the call is still billed and charged
+// to the daily budget, and the user gets nothing for it.
+const TEXT_TIMEOUT_MS = 30_000;
+const PHOTO_TIMEOUT_MS = 90_000;
+
 // Call backend AI proxy (no client-side keys needed).
 // `authToken` (optional, unused now that accounts are gone) is sent as a Bearer header if given.
 async function callAI({ messages, system, provider, model, maxTokens, authToken }) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  const hasPhoto = (messages || []).some(
+    (m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image"));
+  const timeout = setTimeout(() => controller.abort(), hasPhoto ? PHOTO_TIMEOUT_MS : TEXT_TIMEOUT_MS);
   try {
     const headers = {
       "content-type": "application/json",

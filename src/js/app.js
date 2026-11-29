@@ -801,7 +801,8 @@ async function runScanAnalysis(img, mode) {
         : "Vera couldn't structure the analysis. Try a clearer photo or use chat.");
     }
     if (myToken !== state.scanAbortToken) return; // user backed out — let it resolve quietly
-    saveLastScan(img, mode, result);
+    // a result with nothing to pick isn't worth pushing a useful one out of "Recent scans"
+    if (result.picks.length) saveLastScan(img, mode, result);
     showScanResultScreen(img, mode, result);
   } catch (err) {
     SommDB.logError("client", `scan:${mode}`, err);
@@ -846,7 +847,10 @@ const SCAN_LOADING_MSGS = {
 };
 
 function loadLastScans() {
-  return storedList(LAST_SCANS_KEY, (s) => !!s.result && typeof s.result === "object");
+  // normalized on the way out too: scans saved by older builds may be badly shaped
+  return storedList(LAST_SCANS_KEY, (s) => !!s.result)
+    .map((s) => ({ ...s, result: SommAI.normalizeScanResult(s.result) }))
+    .filter((s) => s.result);
 }
 
 // Persist completed (non-error) scan results so closing the scan-result screen or backgrounding
@@ -1020,6 +1024,7 @@ function showScanResultScreen(img, mode, result) {
         </div>
         ${picks.length ? `<h3 class="sr-picks-head">${esc(picksHeading)}</h3>` : ""}
         <div id="sr-picks-list"></div>
+        ${!picks.length && img.b64 ? `<button class="btn btn-primary btn-block" style="margin-bottom:10px" id="sr-retry">Try again</button>` : ""}
         <button class="btn btn-outline btn-block" id="sr-chat-cta">Ask Vera for more →</button>
       </div>
     </div>`;
@@ -1028,6 +1033,8 @@ function showScanResultScreen(img, mode, result) {
   picks.forEach((pick) => picksWrap.appendChild(srPickCard(pick, mode)));
 
   $("#sr-back").addEventListener("click", closeScanResultScreen);
+  const retryEmpty = $("#sr-retry");
+  if (retryEmpty) retryEmpty.addEventListener("click", () => runScanAnalysis(img, mode));
   $("#sr-chat-cta").addEventListener("click", () => openScanInChat(img, mode, picks[0]));
   focusScanResult($(".sr-summary", screen));
 }
@@ -1051,7 +1058,7 @@ function srPickCard(pick, context) {
     <div class="wc-inner">
       <div class="wc-head">
         <span class="microlabel">${esc(headLeft)}</span>
-        <span class="microlabel" style="color: var(--claret); flex: 0 0 auto;" title="Estimated fit vs your taste profile — not a guarantee">${matchBadgeText(Number(pick.match) || 0)}</span>
+        <span class="microlabel" style="color: var(--claret); flex: 0 0 auto;" title="Estimated fit vs your taste profile — not a guarantee">${matchBadgeText(pick.match)}</span>
       </div>
       <div class="wc-center" style="padding-bottom: 6px;">
         <div class="wc-name" style="font-size: 1.25rem;">${esc(pick.name)}</div>

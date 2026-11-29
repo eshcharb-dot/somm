@@ -41,9 +41,19 @@ function toast(msg) {
   t._timer = setTimeout(() => t.classList.remove("show"), Math.max(2600, msg.length * 70));
 }
 
+// A saved list from storage, without any entry the screens couldn't draw.
+function storedList(key, isValid) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(list) ? list.filter((i) => i && isValid(i)) : [];
+  } catch (e) { return []; }
+}
 function loadChat() {
-  try { state.chat = JSON.parse(localStorage.getItem(CHAT_KEY)) || []; }
-  catch (e) { state.chat = []; }
+  state.chat = storedList(CHAT_KEY, (m) => typeof m.role === "string").map((m) => ({
+    ...m,
+    text: typeof m.text === "string" ? m.text : "",
+    cards: Array.isArray(m.cards) ? m.cards.filter((c) => c && typeof c === "object") : undefined,
+  }));
 }
 function saveChat() {
   // Persist without heavy image data beyond the last 2 photos. Retry metadata (retryText/
@@ -82,6 +92,9 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
+  // Delayed so it replaces the "Saved" toast of the action that failed to save.
+  SommProfile.onSaveFailed(() => setTimeout(() => toast(
+    "Couldn't save on this device (storage full or blocked). This change may be gone next time you open Somm."), 0));
   loadChat();
   restoreAfterUpdate();
   SommAI.initFxRates(); // non-blocking — rates cached for prompt injection
@@ -112,24 +125,28 @@ const RESUME_KEY = "somm.resumeAfterUpdate";
 // The reload onto a new version should come back to the tab and chat mode that were open, with
 // any text typed but not yet sent.
 function reloadForUpdate() {
-  sessionStorage.setItem(RESUME_KEY, JSON.stringify({
-    tab: state.tab, chatMode: state.chatMode,
-    chatText: $("#chat-input").value, dishText: $("#tonight-food").value,
-  }));
+  try {
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify({
+      tab: state.tab, chatMode: state.chatMode,
+      chatText: $("#chat-input").value, dishText: $("#tonight-food").value,
+    }));
+  } catch (e) { /* full or blocked: update anyway */ }
   location.reload();
 }
 
 // Read once: any later reload starts on the usual tab.
 function restoreAfterUpdate() {
-  const saved = sessionStorage.getItem(RESUME_KEY);
-  if (!saved) return;
-  sessionStorage.removeItem(RESUME_KEY);
-  const { tab, chatMode, chatText, dishText } = JSON.parse(saved);
-  state.tab = tab;
-  state.chatMode = chatMode;
-  // "" also covers a state saved by the previous version, which had no text fields.
-  $("#chat-input").value = chatText || "";
-  $("#tonight-food").value = dishText || "";
+  try {
+    const saved = sessionStorage.getItem(RESUME_KEY);
+    if (!saved) return;
+    sessionStorage.removeItem(RESUME_KEY);
+    const { tab, chatMode, chatText, dishText } = JSON.parse(saved);
+    if ($$(".nav-btn").some((b) => b.dataset.tab === tab)) state.tab = tab;
+    if ($$(".mode-chip").some((c) => c.dataset.mode === chatMode)) state.chatMode = chatMode;
+    // "" also covers a state saved by the previous version, which had no text fields.
+    $("#chat-input").value = chatText || "";
+    $("#tonight-food").value = dishText || "";
+  } catch (e) { /* unreadable or blocked: start as usual */ }
 }
 
 function bindAppUpdates() {
@@ -145,9 +162,15 @@ function bindAppUpdates() {
     if (!controlled) { controlled = true; return; }
     await SommDB.flushRatings(); // don't cut off a send halfway, which would repeat it
     // At most one automatic reload a minute, in case the server flips between two versions.
-    const recent = Date.now() - Number(sessionStorage.getItem(AUTO_RELOAD_KEY)) < 60000;
-    if (touched || recent) { $("#update-bar").hidden = false; return; }
-    sessionStorage.setItem(AUTO_RELOAD_KEY, String(Date.now()));
+    let auto = false;
+    try {
+      const recent = Date.now() - Number(sessionStorage.getItem(AUTO_RELOAD_KEY)) < 60000;
+      if (!touched && !recent) {
+        sessionStorage.setItem(AUTO_RELOAD_KEY, String(Date.now()));
+        auto = true;
+      }
+    } catch (e) { /* without the once-a-minute guard, leave it to the user */ }
+    if (!auto) { $("#update-bar").hidden = false; return; }
     reloadForUpdate();
   });
   $("#update-now").addEventListener("click", () => { if (!veraIsBusy()) reloadForUpdate(); });
@@ -782,8 +805,7 @@ const SCAN_LOADING_MSGS = {
 };
 
 function loadLastScans() {
-  try { return JSON.parse(localStorage.getItem(LAST_SCANS_KEY)) || []; }
-  catch (e) { return []; }
+  return storedList(LAST_SCANS_KEY, (s) => !!s.result && typeof s.result === "object");
 }
 
 // Persist completed (non-error) scan results so closing the scan-result screen or backgrounding

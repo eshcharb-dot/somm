@@ -353,9 +353,10 @@ select.input { appearance: none; }
   touch-action: manipulation; user-select: none; -webkit-user-select: none;
 }
 .msg-retry .bubble:hover, .msg-retry .bubble:active { background: var(--bg); }
-.msg-retry .bubble::after {
-  content: "↻ Tap to retry"; display: block; margin-top: 6px; color: var(--foil-ink);
-  font-family: var(--font-mono); font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;
+.retry-btn {
+  display: block; margin-top: 6px; padding: 0; border: none; background: none; cursor: pointer;
+  color: var(--foil-ink); font-family: var(--font-mono); font-size: .7rem;
+  letter-spacing: .1em; text-transform: uppercase;
 }
 
 /* ---------- conversation starters ---------- */

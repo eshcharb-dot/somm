@@ -12,7 +12,7 @@ _Set by the Conductor 2026-11-27 07:00._
 
 ## Next Steps
 - [x] (2026-11-29) Wine ratings were never reaching the backend since the 11-08 storage switch (client sent "loved/fine/skip", API needs 1-5: reproduced 400s); now sends 5/3/1. Recent scan -> "Ask Vera for more" no longer sends an empty photo block (rebuilt from the saved image, else text only). Tests 38/38 frontend, CI + Pages green, 2126b37 live: real rating POSTs 200, test ratings deleted, AI stubbed. Earlier server ratings are not recoverable from here (on-device profiles were unaffected).
-- [ ] Backend limiter robustness: an Upstash error reply (non-throwing) reads as "daily limit hit" instead of 503 + log, and the un-awaited EXPIRE can leave a per-minute key with no TTL (that IP stays blocked after 100 requests). Fix with tests; verify live.
+- [x] (2026-11-29) Backend limiter robustness: Upstash error replies now give 503 + log (not "daily limit hit"), and counters without a TTL get one on the next hit. Backend tests 34/34, frontend 38/38, CI + Vercel deploy green, fbcdbe6 live (/version), smoke 4/4; live rating + delete 200, 6th delete in a minute 429, 200 again after 65s; no error/warning logs returned.
 - [x] (2026-11-29) Backend `npm audit fix`: proxy-addr 2.0.8, body-parser 2.4.0, qs 6.17.1 (lockfile only); 0 vulnerabilities, tests 38/38, CI green, Vercel deploy 058621b success, live smoke 4/4.
 - [x] (2026-11-29) Length caps on text fields (chat, feedback, dialog 2000; tonight dish 200): tests 27/27, 50k-char paste capped in headless browser, pushed 690b4c5, deploy + CI green, live index.html/app.js match source.
 - [x] (2026-11-29) deploy-backend.yml is now manual-only (no new failed run on push); README + DEPLOYMENT.md match the real deploy path (Vercel Git integration, KV_* vars, Claude via proxy, no own key). 2602d84.
@@ -85,6 +85,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 20:05 — Verified the limiter robustness fix (fbcdbe6) live and closed it: tests 34/34 + 38/38, smoke 4/4, live rate limit and expiry behave.
 - 2026-11-29 13:22 — Fixed ratings being rejected by the backend and the broken chat handoff from recent scans; tests 38/38, 2126b37 live and verified.
 - 2026-11-29 13:18 — Service worker precache no longer picks up stale files from the browser HTTP cache; reproduced and verified locally, tests 35/35, 38b3c53 live on Pages.
 - 2026-11-29 13:12 — Chat history now includes earlier wine cards and skips error bubbles; tests 35/35, 7910286 live, checked on Pages with a stubbed AI.
@@ -94,4 +95,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 12:23 — Photo AI requests get a 90s client timeout (was 30s); tests 29/29, dc42aa2 live and verified; real scan latency not measured.
 - 2026-11-29 12:20 — Deploy Backend workflow made manual-only, deploy docs fixed, /api/ai 500s no longer leak provider errors; tests 39/39 + 27/27, de4966e live, smoke 4/4.
 - 2026-11-29 12:18 — Capped chat/tonight/feedback text field lengths; tests 27/27, browser paste check, deployed 690b4c5 and verified live.
-- 2026-11-29 12:14 — Backend npm audit fix (0 vulnerabilities, lockfile only), tests 38/38, CI green, deploy 058621b live, smoke 4/4, Pages 200.

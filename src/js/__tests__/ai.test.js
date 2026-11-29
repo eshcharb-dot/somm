@@ -280,6 +280,27 @@ test("a rates response missing a currency does not replace good stored rates", a
   assert.equal(ai.convertFromEUR(10, "₪"), 40);
 });
 
+test("a rates request that never answers is given up on, keeping the stored rates", async () => {
+  const storage = makeLocalStorage();
+  storage.setItem("somm.fx", JSON.stringify({ rates: RATES, ts: 1 }));
+  let delay;
+  const hang = (url, { signal } = {}) => new Promise((resolve, reject) => {
+    if (signal) signal.addEventListener("abort", () => reject(new Error("aborted")));
+  });
+  const { SommAI: ai } = loadFiles(["data.js", "profile.js", "ai.js"], {
+    localStorage: storage,
+    fetch: hang,
+    setTimeout: (fn, ms) => { delay = ms; return setTimeout(fn, 0); }, // fire at once
+  });
+  const outcome = await Promise.race([
+    ai.initFxRates().then(() => "gave up"),
+    new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500)),
+  ]);
+  assert.equal(outcome, "gave up");
+  assert.equal(delay, 5000);
+  assert.equal(ai.convertFromEUR(10, "₪"), 40);
+});
+
 test("parseScanResult drops unusable picks and blanks wrong-typed fields", () => {
   const raw = { summary: { a: 1 }, picks: [null, "x", { type: "red" },
     { name: "Odd", vintage: 2019, price_verdict: ["x"], match: "85%", attrs: "bold", rank: "first" }] };

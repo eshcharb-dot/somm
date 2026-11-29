@@ -33,10 +33,16 @@ function loadStoredFx() {
   return { rates: null, ts: 0 };
 }
 
+// A scan waits for this before calling Vera, so a rates host that never answers is given up on;
+// the last known rates (if any) are used instead.
+const FX_TIMEOUT_MS = 5_000;
+
 async function initFxRates() {
   if (_fxCache.rates && Date.now() - _fxCache.ts < 3_600_000) return; // 1-hour cache
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
   try {
-    const r = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR");
+    const r = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR", { signal: controller.signal });
     if (!r.ok) return;
     const d = await r.json();
     if (!validFx(d.rates)) return;
@@ -44,6 +50,8 @@ async function initFxRates() {
     localStorage.setItem(FX_KEY, JSON.stringify(_fxCache));
   } catch (e) {
     console.warn("FX rates unavailable:", e.message);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

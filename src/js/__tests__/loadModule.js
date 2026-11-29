@@ -47,6 +47,9 @@ function loadFiles(relPaths, extraGlobals) {
     localStorage: makeLocalStorage(),
     window: { location: { hostname: "test" } },
     fetch: () => Promise.reject(new Error("fetch() not stubbed in this test")),
+    AbortController,
+    setTimeout,
+    clearTimeout,
     ...(extraGlobals || {}),
   };
   vm.createContext(sandbox);

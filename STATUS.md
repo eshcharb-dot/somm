@@ -18,7 +18,9 @@ _Set by the Conductor 2026-11-27 07:00._
 - [x] (2026-11-29) Photo requests (scan + chat with image) now wait 90s instead of 30s (text stays 30s; Vercel function limit 300s). Latency not timed (no paid test scans); tests 29/29, CI green, dc42aa2 live on Pages, ai.js/app.js match source.
 - [x] (2026-11-29) Removed dead Supabase paths (error_reports logging, JWT verify, REQUIRE_AUTH_FOR_VISION gate, authToken); errors log to console only; daily-limit message no longer says "sign in"; docs/.env.example/CI comment updated. Daily budget unchanged (100k/IP). Tests 30/30 backend + 29/29 frontend, CI green, 7017012 live (backend /version + Pages ai.js), smoke 4/4. Unused SUPABASE_* env vars remain on Vercel (harmless, not removed).
 - [x] (2026-11-29) Sonnet 5 thinks by default when `thinking` is omitted (platform.claude.com/docs/en/build-with-claude/thinking) and it counts against max_tokens: backend now sends thinking disabled for claude-sonnet-5 (text chat; Opus unchanged); "(or Groq)" dropped from privacy.html. Tests 31/31 + 29/29, CI green, 6522632 live (backend /version), live privacy page checked, smoke 4/4. Chat quality/latency before vs after not compared.
-- [ ] A reply cut off mid wine card (chat, max_tokens) leaves raw `<wine>{...` in the text: parseWineCards in src/js/ai.js strips only closed tags. Check app.js for other handling; if none, hide the unclosed tail, add a frontend test, push, verify live.
+- [x] (2026-11-29) A reply cut off mid wine card no longer shows raw `<wine>{...`: unclosed tail hidden; a reply with nothing left says it got cut off. Tests 31/31, CI + Pages green, c1bd8ab checked on the live site with a stubbed AI reply (both cases, no page errors).
+- [ ] Chat history sent to the model drops wine cards (app.js requestVeraReply sends m.text only), so a follow-up like "tell me about the second one" has no names to refer to: append a short card-name list to past assistant turns (no prompt text change), add a test, push, verify live.
+- [ ] Error bubbles ("⚠️ ...") are sent back to the model as Vera's own turns (same history mapping): leave them out, test, push, verify live.
 - [ ] Health check Mon 11-30 or later (Scheduled Health Check runs, Pages 200), only if PR-002 stays active.
 - [x] (2026-11-29) Closed AI budget bypasses on prod: negative maxTokens credited the budget, maxTokens:1 was near-free, any model and ~10MB prompts accepted. Now: output clamp, 1500 min charge, model allowlist, 40k-char / 2-image input caps (owner daily budgets unchanged). Tests 38/38 + 27/27, CI green, live 4479c20 verified, smoke 4/4. Note: every push to main auto-deploys the backend (Vercel Git integration).
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
@@ -80,6 +82,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 13:05 — Cut-off wine cards no longer show raw JSON in chat; tests 31/31, c1bd8ab live, checked on Pages with a stubbed reply.
 - 2026-11-29 12:30 — Turned Sonnet 5 thinking off for text chat (was on by default) and dropped Groq from the privacy page; tests 31/31 + 29/29, 6522632 live, smoke 4/4.
 - 2026-11-29 12:27 — Removed dead Supabase auth/error-report code and the "sign in" limit message; tests 30/30 + 29/29, 7017012 live, smoke 4/4.
 - 2026-11-29 12:23 — Photo AI requests get a 90s client timeout (was 30s); tests 29/29, dc42aa2 live and verified; real scan latency not measured.
@@ -89,4 +92,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 12:08 — Fixed and deployed AI budget bypasses (maxTokens, model, input size); tests green, live verified. One verification request hit the old deployment during rollover and billed ~80k Opus input tokens (about $0.40). Added Q-PR002-009.
 - 2026-11-29 12:05 — Overdue 11-28 health check: 9 runs since 11-26 13:46Z all success (latest 11-29 03:34Z), Pages 200; no re-test in DECISIONS.md, so the Paused-proposal condition is met.
 - 2026-11-26 14:05 — Health check: 6 runs since 11-24 05:14Z all success (latest 11-26 03:59Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Sat 11-28.
-- 2026-11-24 11:05 — Health check: 12 runs since 11-20 all success (latest 11-24 05:14Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Thu 11-26.

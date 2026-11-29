@@ -320,3 +320,17 @@ test("callAI turns a garbled 200 reply into a retryable, readable error", async 
     assert.equal(err.retryable, true);
   }
 });
+
+test("parseWineCards cleans wrong-typed card fields and drops cards without a usable name", () => {
+  const card = (c) => `<wine>${JSON.stringify(c)}</wine>`;
+  const { cards } = SommAI.parseWineCards([
+    card({ name: " Rioja ", type: "Rosé", match: "85%", price: 12, why: { a: 1 }, region: ["x"],
+      attrs: { body: "0.8", tannin: null, fruit: "lots", acid: 5, oak: 0 } }),
+    card({ name: "Odd", type: "constructor", match: 140, attrs: "bold" }),
+    card({ name: { en: "x" } }), card({ name: "   " }), card(null), card([1]),
+  ].join(String.fromCharCode(10)));
+  assert.deepEqual(JSON.parse(JSON.stringify(cards)), [
+    { name: "Rioja", price: "12", type: "rose", match: 85, attrs: { body: 0.8, oak: 0 } },
+    { name: "Odd", match: 100 },
+  ]);
+});

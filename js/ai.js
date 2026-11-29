@@ -206,8 +206,8 @@ function parseWineCards(text) {
   let prose = text;
   while ((m = re.exec(text)) !== null) {
     try {
-      const card = JSON.parse(m[1].trim());
-      if (card && card.name) cards.push(card);
+      const card = normalizeWineCard(JSON.parse(m[1].trim()));
+      if (card) cards.push(card);
     } catch (e) { console.warn("bad wine card", m[1]); }
   }
   prose = prose
@@ -218,6 +218,32 @@ function parseWineCards(text) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return { prose, cards };
+}
+
+const CARD_TEXT_KEYS = ["name", "region", "grape", "price", "why", "pairing"];
+const CARD_TYPES = ["red", "white", "rose", "sparkling", "orange", "dessert"];
+const CARD_ATTRS = ["body", "sweet", "acid", "tannin", "fruit", "oak"];
+
+// A chat card's shape, whatever the model (or an older saved chat) put there: wrong-typed or
+// out-of-range fields are dropped, so they are neither shown nor learned from. Null without a name.
+function normalizeWineCard(raw) {
+  if (!isPlainObject(raw)) return null;
+  const card = {};
+  CARD_TEXT_KEYS.forEach((k) => { const v = textOf(raw[k]); if (v) card[k] = v; });
+  if (!card.name) return null;
+  const type = textOf(raw.type).toLowerCase().replace("é", "e");
+  if (CARD_TYPES.includes(type)) card.type = type;
+  const match = parseFloat(raw.match); // also accepts "85%"
+  if (Number.isFinite(match)) card.match = Math.round(Math.min(100, Math.max(0, match)));
+  if (isPlainObject(raw.attrs)) {
+    const attrs = {};
+    CARD_ATTRS.forEach((k) => {
+      const v = parseFloat(raw.attrs[k]);
+      if (v >= 0 && v <= 1) attrs[k] = v;
+    });
+    if (Object.keys(attrs).length) card.attrs = attrs;
+  }
+  return card;
 }
 
 // The recent chat as the model should see it. Vera's earlier cards go back in the same <wine>
@@ -500,4 +526,4 @@ function displayCurrency(currency) {
   return code && _fxCache.rates && _fxCache.rates[code] ? currency : "€";
 }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, normalizeScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, normalizeScanResult, callAI, parseWineCards, normalizeWineCard, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };

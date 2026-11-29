@@ -11,9 +11,9 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Chat while a reply is pending (found by code reading, reproduce first with a stubbed AI): switching tab or mode re-renders and drops the typing dots; "Ask Vera to go deeper" / "Ask Vera for more" skip the busy check and can start a second parallel request.
 - [ ] Photo input robustness: run large, HEIC and non-image files through prepareImage; the error must say what to do.
 - [ ] Offline pass (stubbed, no paid calls): what chat, scan and rating show with no network, and recovery once back online.
+- [x] (2026-11-29) Chat while a reply is pending (reproduced headless with a stubbed AI: dots lost on tab/mode switch, "go deeper" / "for more" reached 4 parallel requests, replies saved under the later mode): dots now survive re-renders, one request at a time with a "still answering" toast (scan result stays open), reply saved under the asking mode. Tests 38/38, CI + Pages green, 705598f live and checked on Pages in a fresh browser profile. Not tried on a real phone.
 - [x] (2026-11-29) Android Back button: the first press after a tab switch did nothing, and each overlay closed by its own button left another dead press (reproduced headless). Now tagged start entry + duplicate entries skipped; tests 38/38, CI + Pages green, ec228c7 live, 7-scenario back walk passes locally and on the live site. Not tried on a real phone.
 - [x] (2026-11-29) Wine ratings were never reaching the backend since the 11-08 storage switch (client sent "loved/fine/skip", API needs 1-5: reproduced 400s); now sends 5/3/1. Recent scan -> "Ask Vera for more" no longer sends an empty photo block (rebuilt from the saved image, else text only). Tests 38/38 frontend, CI + Pages green, 2126b37 live: real rating POSTs 200, test ratings deleted, AI stubbed. Earlier server ratings are not recoverable from here (on-device profiles were unaffected).
 - [x] (2026-11-29) Backend limiter robustness: Upstash error replies now give 503 + log (not "daily limit hit"), and counters without a TTL get one on the next hit. Backend tests 34/34, frontend 38/38, CI + Vercel deploy green, fbcdbe6 live (/version), smoke 4/4; live rating + delete 200, 6th delete in a minute 429, 200 again after 65s; no error/warning logs returned.
@@ -89,6 +89,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 20:36 — Pending Vera replies keep their typing dots and block a second parallel request; tests 38/38, 705598f live and verified headless.
 - 2026-11-29 20:25 — Fixed dead Android Back presses after tab switches and closed overlays; tests 38/38, ec228c7 live and verified headless; queued 3 new agent steps.
 - 2026-11-29 20:05 — Verified the limiter robustness fix (fbcdbe6) live and closed it: tests 34/34 + 38/38, smoke 4/4, live rate limit and expiry behave.
 - 2026-11-29 13:22 — Fixed ratings being rejected by the backend and the broken chat handoff from recent scans; tests 38/38, 2126b37 live and verified.
@@ -98,4 +99,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 12:30 — Turned Sonnet 5 thinking off for text chat (was on by default) and dropped Groq from the privacy page; tests 31/31 + 29/29, 6522632 live, smoke 4/4.
 - 2026-11-29 12:27 — Removed dead Supabase auth/error-report code and the "sign in" limit message; tests 30/30 + 29/29, 7017012 live, smoke 4/4.
 - 2026-11-29 12:23 — Photo AI requests get a 90s client timeout (was 30s); tests 29/29, dc42aa2 live and verified; real scan latency not measured.
-- 2026-11-29 12:20 — Deploy Backend workflow made manual-only, deploy docs fixed, /api/ai 500s no longer leak provider errors; tests 39/39 + 27/27, de4966e live, smoke 4/4.

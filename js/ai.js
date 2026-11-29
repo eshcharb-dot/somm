@@ -177,7 +177,12 @@ async function callAI({ messages, system, provider, model, maxTokens }) {
       throw new Error(err.error || "Vera hit a snag with that request — try again.");
     }
 
-    const data = await res.json();
+    let data = null;
+    try { data = await res.json(); }
+    catch (e) { if (e.name !== "SyntaxError") throw e; } // a dropped connection stays one
+    if (!data || typeof data.text !== "string") {
+      throw retryable("Vera's reply came through garbled — tap to try again.");
+    }
     return { text: data.text, usage: data.usage, stopReason: data.stopReason };
   } catch (err) {
     clearTimeout(timeout);
@@ -433,11 +438,35 @@ function parseScanResult(text) {
   const m = text.match(/<scan-result>([\s\S]*?)<\/scan-result>/);
   if (!m) return null;
   try {
-    return JSON.parse(m[1].trim());
+    // the model sometimes puts a markdown code fence inside the tags
+    return normalizeScanResult(JSON.parse(m[1].trim().replace(/^```(?:json)?|```$/g, "")));
   } catch (e) {
     console.warn("Failed to parse scan-result JSON", e);
     return null;
   }
+}
+
+const PICK_TEXT_KEYS = ["name", "producer", "region", "grape", "type", "vintage", "label_price",
+  "price_verdict", "market_price_note", "shelf_position", "match_reason", "pairing"];
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const textOf = (v) => (typeof v === "string" ? v.trim() : Number.isFinite(v) ? String(v) : "");
+
+// The result screen's shape, whatever the model (or an older saved scan) put there: picks
+// without a name are dropped, wrong-typed fields are blanked. Null when nothing is left to show.
+function normalizeScanResult(raw) {
+  if (!isPlainObject(raw)) return null;
+  const picks = (Array.isArray(raw.picks) ? raw.picks : []).filter(isPlainObject).map((p) => {
+    const pick = {};
+    PICK_TEXT_KEYS.forEach((k) => { pick[k] = textOf(p[k]) || null; });
+    const match = parseFloat(p.match); // also accepts "85%"
+    pick.match = Number.isFinite(match) ? Math.round(Math.min(100, Math.max(0, match))) : null;
+    pick.rank = Number(p.rank) || 0;
+    pick.attrs = isPlainObject(p.attrs) ? p.attrs : null;
+    return pick;
+  }).filter((p) => p.name);
+  const summary = textOf(raw.summary);
+  if (!summary && !picks.length) return null;
+  return { mode: textOf(raw.mode), summary, picks };
 }
 
 // Convert a EUR-denominated price to the user's display currency using cached FX rates.
@@ -471,4 +500,4 @@ function displayCurrency(currency) {
   return code && _fxCache.rates && _fxCache.rates[code] ? currency : "€";
 }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, normalizeScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };

@@ -279,3 +279,44 @@ test("a rates response missing a currency does not replace good stored rates", a
   await ai.initFxRates();
   assert.equal(ai.convertFromEUR(10, "₪"), 40);
 });
+
+test("parseScanResult drops unusable picks and blanks wrong-typed fields", () => {
+  const raw = { summary: { a: 1 }, picks: [null, "x", { type: "red" },
+    { name: "Odd", vintage: 2019, price_verdict: ["x"], match: "85%", attrs: "bold", rank: "first" }] };
+  const result = SommAI.parseScanResult(`<scan-result>${JSON.stringify(raw)}</scan-result>`);
+  assert.equal(result.summary, "");
+  assert.equal(result.picks.length, 1);
+  const p = result.picks[0];
+  assert.deepEqual([p.name, p.vintage, p.price_verdict, p.match, p.attrs, p.rank], ["Odd", "2019", null, 85, null, 0]);
+});
+
+test("parseScanResult keeps a summary when picks is not a list", () => {
+  const result = SommAI.parseScanResult('<scan-result>{"summary":"s","picks":"none"}</scan-result>');
+  assert.equal(result.summary, "s");
+  assert.equal(result.picks.length, 0);
+});
+
+test("parseScanResult returns null when there is nothing to show", () => {
+  for (const body of ["null", "[]", "{}", '"text"', '{"error":"x"}', '{"picks":[{"type":"red"}]}']) {
+    assert.equal(SommAI.parseScanResult(`<scan-result>${body}</scan-result>`), null, body);
+  }
+});
+
+test("parseScanResult accepts a code fence inside the tags", () => {
+  const result = SommAI.parseScanResult('<scan-result>\n```json\n{"summary":"fenced","picks":[]}\n```\n</scan-result>');
+  assert.equal(result.summary, "fenced");
+});
+
+test("callAI turns a garbled 200 reply into a retryable, readable error", async () => {
+  const replies = [
+    () => Promise.reject(new SyntaxError("Unexpected token <")),
+    () => Promise.resolve(null),
+    () => Promise.resolve({}),
+    () => Promise.resolve({ text: 5 }),
+  ];
+  for (const json of replies) {
+    const err = await callError(() => Promise.resolve({ ok: true, json }));
+    assert.match(err.message, /garbled/);
+    assert.equal(err.retryable, true);
+  }
+});

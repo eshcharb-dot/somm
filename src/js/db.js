@@ -111,15 +111,37 @@ async function logError(source, context, err) {
   } catch (e) { /* never let error logging itself break the app */ }
 }
 
-// User-initiated feedback ("something's off / here's an idea").
-async function saveFeedback(message, context) {
+// Typed feedback is kept on this device until it gets through. `slot` is the form it was typed
+// in: "scan" or "you". The "somm." prefix means "Erase everything" clears it too.
+const DRAFT_PREFIX = "somm.feedbackDraft.";
+const _memDrafts = {}; // stands in only while localStorage can't be written
+
+function getDraft(slot) {
+  if (slot in _memDrafts) return _memDrafts[slot];
+  try { return localStorage.getItem(DRAFT_PREFIX + slot) || ""; } catch (e) { return ""; }
+}
+
+function setDraft(slot, text) {
+  try {
+    if (text) localStorage.setItem(DRAFT_PREFIX + slot, text);
+    else localStorage.removeItem(DRAFT_PREFIX + slot);
+    delete _memDrafts[slot];
+  } catch (e) { _memDrafts[slot] = text; }
+}
+
+// User-initiated feedback ("something's off / here's an idea"). With a `slot`, the message stays
+// in that draft until the backend has it.
+async function saveFeedback(message, context, slot) {
   const trimmed = String(message || "").trim();
   if (!trimmed) return { ok: false, error: "Empty feedback" };
+  if (slot) setDraft(slot, trimmed);
   try {
     await _api("POST", "/api/feedback", {
       kind: "feedback", message: trimmed.slice(0, 2000), context: context || null,
       url: typeof location !== "undefined" ? location.href : null,
     });
+    // Anything typed while this was sending is a newer draft: leave it.
+    if (slot && getDraft(slot).trim() === trimmed) setDraft(slot, "");
     return { ok: true };
   } catch (e) {
     console.warn("db.saveFeedback:", e.message);
@@ -129,7 +151,7 @@ async function saveFeedback(message, context) {
 
 // Profile/chat are local-only now; kept as no-ops so call sites stay harmless.
 const SommDB = {
-  saveRating, cancelRating, flushRatings, deleteMyData, logError, saveFeedback,
+  saveRating, cancelRating, flushRatings, deleteMyData, logError, saveFeedback, getDraft, setDraft,
   saveMessage: async () => {}, saveProfile: async () => {},
   getProfile: async () => null, getCrowdFavorites: async () => [],
 };

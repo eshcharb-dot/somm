@@ -857,10 +857,11 @@ function showScanResultScreen(img, mode, result) {
     if (retryBtn) retryBtn.addEventListener("click", () => runScanAnalysis(img, mode));
     $("#sr-chat-fb").addEventListener("click", () => openScanInChat(img, mode));
     $("#sr-feedback-fb").addEventListener("click", async () => {
-      const msg = await sommPrompt("What went wrong? (a couple of words is plenty)", { placeholder: "e.g. wrong vintage, bad match…" });
+      const msg = await sommPrompt("What went wrong? (a couple of words is plenty)",
+        { placeholder: "e.g. wrong vintage, bad match…", value: SommDB.getDraft("scan") });
       if (!msg) return;
-      const fbResult = await SommDB.saveFeedback(msg, `scan-error:${mode}`);
-      toast(fbResult.ok ? "Thanks — got it ✓" : "Couldn't send that — try again in a bit");
+      const fbResult = await SommDB.saveFeedback(msg, `scan-error:${mode}`, "scan");
+      toast(fbResult.ok ? "Thanks — got it ✓" : "Couldn't send that. Your note is saved: tap “Something off?” to try again.");
     });
     return;
   }
@@ -1343,6 +1344,11 @@ function renderYou() {
     renderYou(); // the budget panel follows the new currency
     toast("Settings saved");
   });
+  // This tab is rebuilt on every visit, so an unsent note comes back from its draft.
+  const fbText = $("#you-feedback-text");
+  fbText.value = SommDB.getDraft("you");
+  $("#you-feedback-form").hidden = !fbText.value;
+  fbText.addEventListener("input", () => SommDB.setDraft("you", fbText.value));
   $("#you-feedback-btn").addEventListener("click", () => {
     const form = $("#you-feedback-form");
     form.hidden = !form.hidden;
@@ -1354,15 +1360,18 @@ function renderYou() {
     const btn = $("#you-feedback-send");
     btn.disabled = true;
     btn.textContent = "Sending…";
-    const result = await SommDB.saveFeedback(text, "you-tab");
+    const result = await SommDB.saveFeedback(text, "you-tab", "you");
     btn.disabled = false;
     btn.textContent = "Send feedback";
     if (result.ok) {
-      $("#you-feedback-text").value = "";
-      $("#you-feedback-form").hidden = true;
+      // Look the form up again: the tab may have been rebuilt while this was sending.
+      if (!SommDB.getDraft("you")) {
+        $("#you-feedback-text").value = "";
+        $("#you-feedback-form").hidden = true;
+      }
       toast("Thanks — got it ✓");
     } else {
-      toast("Couldn't send that — try again in a bit");
+      toast("Couldn't send that. Your note is saved, so you can try again later.");
     }
   });
   $("#p-export").addEventListener("click", () => {

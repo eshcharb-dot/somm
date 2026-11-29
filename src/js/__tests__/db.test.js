@@ -102,3 +102,39 @@ test("with storage that can't be written, a rating is still sent", async () => {
   await SommDB.flushRatings();
   assert.deepEqual(net.calls, ["A"]);
 });
+
+test("unsent feedback is kept until the backend has it", async () => {
+  const first = setup();
+  first.net.reply = null;
+  assert.equal((await first.SommDB.saveFeedback("  wrong vintage ", "scan-error:bottle", "scan")).ok, false);
+
+  // Next launch: still there, then cleared once sent. Other drafts are separate.
+  const { SommDB, net, store } = setup(first.store);
+  assert.equal(SommDB.getDraft("scan"), "wrong vintage");
+  assert.equal(SommDB.getDraft("you"), "");
+  net.reply = 503;
+  await SommDB.saveFeedback("wrong vintage", "scan-error:bottle", "scan");
+  assert.equal(SommDB.getDraft("scan"), "wrong vintage");
+  const bodies = [];
+  const ok = setupFeedback(store, bodies);
+  await ok.saveFeedback("wrong vintage", "scan-error:bottle", "scan");
+  assert.deepEqual(bodies, ["wrong vintage"]);
+  assert.equal(store.getItem("somm.feedbackDraft.scan"), null);
+});
+
+test("text typed while feedback is sending is not cleared", async () => {
+  const store = makeLocalStorage();
+  const SommDB = setupFeedback(store, []);
+  const sending = SommDB.saveFeedback("first note", "you-tab", "you");
+  SommDB.setDraft("you", "first note, and one more thing");
+  await sending;
+  assert.equal(SommDB.getDraft("you"), "first note, and one more thing");
+});
+
+function setupFeedback(localStorage, bodies) {
+  const crypto = require("crypto").webcrypto;
+  return loadFiles(["data.js", "profile.js", "ai.js", "device.js", "db.js"], {
+    self: { crypto }, crypto, localStorage,
+    fetch: async (url, opts) => { bodies.push(JSON.parse(opts.body).message); return { ok: true }; },
+  }).SommDB;
+}

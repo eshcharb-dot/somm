@@ -11,7 +11,9 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Refresh docs/ANDROID-RETEST.md: it was written 11-17, before the 11-29 fixes. Keep it a 2-minute phone test, covering what shipped since, so one owner pass checks the most.
+- [ ] Health check Mon 11-30 or later (Scheduled Health Check runs, Pages 200), only if PR-002 stays active.
+- [ ] Await owner Android re-test feedback; triage via docs/FEEDBACK-TRIAGE.md.
+- [x] (2026-11-29) docs/ANDROID-RETEST.md refreshed: 4 phone steps (Tonight + rating, scan + Back + Recent scans, offline retry, feedback) and a 3-line reply. Steps walked headless on Pages at 360px with AI and backend stubbed, no page errors. Real camera, Android Back and airplane mode are what the phone test covers.
 - [x] (2026-11-29) Scan pick type and attrs (reproduced headless, AI stubbed): one "Red" pick with out-of-range values moved fruitiness to 100% and sweetness to 0, and "Red" / "Rosé" never counted. Scan picks now use the chat card cleanup (unknown types are no longer shown or learned). Tests 63/63, CI + Pages green, cec362a live, walk passed on Pages in a fresh browser profile. Ratings already saved on a device are not recalculated. Not tried on a real phone.
 - [x] (2026-11-29) Offline currency (reproduced headless): with no FX rates a ₪ user saw €12–25 labelled ₪12–25, and a Save after rates arrived could shrink the stored budget 4x. Now the last rates are kept on the device and refreshed on reconnect, amounts stay in € (with a note) until a rate exists, untouched budget boxes keep their value, a currency change redraws the budget panel, and the "under 20" starter is converted. Tests 45/45, CI + Pages green, 3e44d5c live and checked headless with stubbed rates. Not tried on a real phone.
 - [x] (2026-11-29) Offline ratings: unsent ratings are now kept on the device and sent in order at startup, on reconnect and when the app returns to the foreground; Undo withdraws an unsent one; Delete my server data and Erase everything clear the queue (delete waits for a send in progress); privacy page says so. Tests 51/51, CI + Pages green, 8d5b5f1 live; offline walk passed headless locally (stub backend, incl. offline reload and delete) and on Pages with stubbed calls (no server writes). Not tried on a real phone.
@@ -43,7 +45,6 @@ _Set by the Conductor 2026-11-27 07:00._
 - [x] (2026-11-29) Follow-ups now work: earlier wine cards go back to the model as the original <wine> blocks (full JSON rather than a name list, so Vera has no new shorthand to imitate; adds some input tokens). 7910286.
 - [x] (2026-11-29) Error bubbles are no longer sent to the model, and retrying an older failure sends history up to that question. Frontend tests 35/35, CI + Pages green, live ai.js/app.js match source, stubbed-AI browser check on live passed (no paid calls; real reply quality not compared).
 - [x] (2026-11-29) sw.js precache now fetches with cache: "reload". Reproduced first on a local max-age=600 server (new cache held the old css), fixed run holds the new one; tests 35/35, CI + Pages green, 38b3c53 live: new cache with 11 files, no page errors.
-- [ ] Health check Mon 11-30 or later (Scheduled Health Check runs, Pages 200), only if PR-002 stays active.
 - [x] (2026-11-29) Closed AI budget bypasses on prod: negative maxTokens credited the budget, maxTokens:1 was near-free, any model and ~10MB prompts accepted. Now: output clamp, 1500 min charge, model allowlist, 40k-char / 2-image input caps (owner daily budgets unchanged). Tests 38/38 + 27/27, CI green, live 4479c20 verified, smoke 4/4. Note: every push to main auto-deploys the backend (Vercel Git integration).
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
 - [x] (2026-11-17) docs/ANDROID-RETEST.md written: link + 5 changes + before/after paths + 3-line reply template. Conductor to relay to owner.
@@ -53,7 +54,6 @@ _Set by the Conductor 2026-11-27 07:00._
 - [x] (2026-11-15) Live Pages verified to serve pass 2 (css byte-identical, deploy success). Owner link https://eshcharb-dot.github.io/somm/ + screenshots ~/.dev-browser/tmp/android/{p2before,p2after}-*.png ready for Conductor to relay.
 - [x] (2026-11-15) Android pass 3: Tonight/Scan/You at 360/412/360@200%: only defect was You-tab budget row overflowing 7px at 200% font; fixed (flex-wrap). 0 h-scroll, 0 small targets everywhere; tests pass. Screenshots ~/.dev-browser/tmp/android/p3{before,after}-*.png; script output/android-capture3.js.
 - [x] (2026-11-15) Live Pages serves pass 3 css (deploy success, diff identical). Conductor to relay https://eshcharb-dot.github.io/somm/ + screenshots ~/.dev-browser/tmp/android/{p3before,p3after}-*.png to owner for re-test.
-- [ ] Await owner Android re-test feedback; triage via docs/FEEDBACK-TRIAGE.md.
 - [x] (done 2026-11-29, due 11-28) Health check: 9 runs from 11-26 13:46Z to 11-29 03:34Z all success; Pages 200.
 - [x] (2026-11-26) Health check: 6 runs from 11-24 05:14Z to 11-26 03:59Z all success; Pages 200.
 - [x] (2026-11-29) No re-test by Sun 11-29: pause proposal put to the owner as Q-PR002-010. Next health check Mon 11-30 only if PR-002 stays active.
@@ -105,6 +105,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-010 (low): No Android re-test yet (14 days). Options: (a) set PR-002 to Paused until you test (2 min: https://eshcharb-dot.github.io/somm/, template in docs/ANDROID-RETEST.md), (b) keep it active and agents keep polishing without your feedback. Recommend a; reply a or b.
 
 ## Run Log
+- 2026-11-29 22:36 — Refreshed the 2-minute Android re-test doc for what shipped since 11-17; its steps passed a headless walk on Pages (stubbed calls).
 - 2026-11-29 22:31 — Scan picks now count only known wine types and 0–1 attributes toward the palate; tests 63/63, cec362a live and verified headless.
 - 2026-11-29 22:26 — Re-opened scans stay rated and odd chat wine cards are cleaned; tests 62/62, bb23cff + 0fb3af5 live and verified headless.
 - 2026-11-29 22:22 — Odd or garbled scan replies now end in a readable screen with Try again; tests 61/61, 7726cbf live and verified headless.
@@ -114,4 +115,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 21:31 — Scan result screen now takes keyboard focus, locks the page underneath and closes on Escape; tests 53/53, 962992d live and verified headless.
 - 2026-11-29 21:28 — Tapping Update now keeps unsent chat and dish text; tests 53/53, a13ebb1 live and verified headless.
 - 2026-11-29 21:24 — Tapping Update now returns to the same tab and chat mode; tests 53/53, 77ce8de live, real live-to-live update seen headless; queued 3 agent steps.
-- 2026-11-29 21:21 — New deploys now apply on first open (auto-reload if untouched, else Update button); tests 53/53, 0509929 on Pages, deploy walk verified headless locally; asked Q-PR002-010 (pause?).

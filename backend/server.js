@@ -332,7 +332,9 @@ app.post("/api/ai", async (req, res) => {
   } catch (err) {
     console.error("AI error:", err.message);
     logBackendError(`api/ai:${req.body.provider || "claude"}`, err);
-    res.status(500).json({ error: err.message });
+    // Detail stays in the logs: provider error text can expose account state (credit balance,
+    // key problems, model ids) to anyone holding the public client token.
+    res.status(500).json({ error: "Vera couldn't answer just now — try again in a minute." });
   }
 });
 

@@ -13,9 +13,13 @@ const { startFakeUpstash, closeServer, freshServer } = require("./helpers");
 const fetchPath = require.resolve("node-fetch");
 const realFetch = require(fetchPath);
 const forwarded = [];
+let providerError = null; // set to make the fake Anthropic API fail
 require.cache[fetchPath].exports = (url, opts) => {
   if (!String(url).startsWith("https://api.anthropic.com/")) return realFetch(url, opts);
   forwarded.push(JSON.parse(opts.body));
+  if (providerError) {
+    return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: { message: providerError } }) });
+  }
   return Promise.resolve({ ok: true, json: async () => ({ content: [{ type: "text", text: "ok" }] }) });
 };
 
@@ -108,3 +112,19 @@ test("every model the frontend and smoke test ask for is on the allowlist", () =
   assert.ok(used.length >= 3);
   for (const m of used) assert.ok(ALLOWED_MODELS.includes(m), `${m} missing from ALLOWED_MODELS`);
 });
+
+test("a provider failure returns a generic 500, with the detail only in the logs", () => withServer(async ({ post }) => {
+  providerError = "Your credit balance is too low to access the Anthropic API.";
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    const res = await post({ messages: hello });
+    assert.equal(res.status, 500);
+    assert.doesNotMatch(await res.text(), /credit balance|Anthropic/i);
+    assert.ok(logged.some((line) => line.includes("credit balance")));
+  } finally {
+    console.error = realError;
+    providerError = null;
+  }
+}));

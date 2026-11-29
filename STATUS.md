@@ -11,7 +11,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Backend `npm audit fix` (proxy-addr critical: likely not reachable since trust proxy is a hop count; body-parser high; qs moderate); run tests, push, verify live.
+- [x] (2026-11-29) Backend `npm audit fix`: proxy-addr 2.0.8, body-parser 2.4.0, qs 6.17.1 (lockfile only); 0 vulnerabilities, tests 38/38, CI green, Vercel deploy 058621b success, live smoke 4/4.
 - [ ] Add maxlength=2000 to #chat-input so a very long paste cannot hit the 40k-char server cap and linger in chat history.
 - [ ] Remove the push trigger from deploy-backend.yml (fails on every push; Vercel Git integration already deploys prod; Q-PR002-005 = b).
 - [ ] /api/ai 500s return the raw provider error text; send a generic message and keep detail in logs.
@@ -75,6 +75,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 12:14 — Backend npm audit fix (0 vulnerabilities, lockfile only), tests 38/38, CI green, deploy 058621b live, smoke 4/4, Pages 200.
 - 2026-11-29 12:08 — Fixed and deployed AI budget bypasses (maxTokens, model, input size); tests green, live verified. One verification request hit the old deployment during rollover and billed ~80k Opus input tokens (about $0.40). Added Q-PR002-009.
 - 2026-11-29 12:05 — Overdue 11-28 health check: 9 runs since 11-26 13:46Z all success (latest 11-29 03:34Z), Pages 200; no re-test in DECISIONS.md, so the Paused-proposal condition is met.
 - 2026-11-26 14:05 — Health check: 6 runs since 11-24 05:14Z all success (latest 11-26 03:59Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Sat 11-28.
@@ -84,4 +85,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-18 07:05 — Health check green (10/10 since 11-15, last 24h all success), Pages 200; waiting on owner Android re-test.
 - 2026-11-17 09:05 — Wrote docs/ANDROID-RETEST.md (link, 5 changes with screenshot paths, reply template); Pages 200; waiting on owner re-test.
 - 2026-11-17 02:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.
-- 2026-11-16 19:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.

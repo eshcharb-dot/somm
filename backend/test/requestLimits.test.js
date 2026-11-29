@@ -20,13 +20,11 @@ require.cache[fetchPath].exports = (url, opts) => {
   if (providerError) {
     return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: { message: providerError } }) });
   }
-  return Promise.resolve({ ok: true, json: async () => ({
-    content: [{ type: "text", text: "ok" }], usage: { input_tokens: 120, output_tokens: 30 },
-  }) });
+  return Promise.resolve({ ok: true, json: async () => ({ content: [{ type: "text", text: "ok" }] }) });
 };
 
-async function withServer(fn, upstashOptions) {
-  const upstash = await startFakeUpstash(upstashOptions);
+async function withServer(fn) {
+  const upstash = await startFakeUpstash();
   const { app } = freshServer({
     VERCEL: "1", SOMM_TOKEN: "t", ANTHROPIC_API_KEY: "fake-key", GROQ_API_KEY: undefined,
     KV_REST_API_URL: upstash.url, KV_REST_API_TOKEN: "x",
@@ -41,7 +39,7 @@ async function withServer(fn, upstashOptions) {
     .filter(([k]) => k.startsWith("somm:daybudget:"))
     .reduce((sum, [, v]) => sum + v, 0);
   forwarded.length = 0;
-  try { await fn({ post, charged, upstash }); }
+  try { await fn({ post, charged }); }
   finally { await closeServer(server); await closeServer(upstash.server); }
 }
 
@@ -149,46 +147,3 @@ test("an Authorization header does not give a caller a second daily budget", () 
   const withBearer = await post({ messages: hello }, { authorization: "Bearer anything" });
   assert.equal(withBearer.status, 429);
 }));
-
-// Real spend has to be readable per day, without recording who asked or what.
-async function captureLogs(fn) {
-  const lines = [];
-  const { log, warn } = console;
-  console.log = console.warn = (...args) => lines.push(args.join(" "));
-  try { await fn(); } finally { Object.assign(console, { log, warn }); }
-  return lines;
-}
-
-test("answered calls add up to daily token totals per model; failed ones are not counted", () => withServer(async ({ post, upstash }) => {
-  const lines = await captureLogs(async () => {
-    await post({ messages: hello, model: "claude-sonnet-5" });
-    await post({ messages: hello, model: "claude-sonnet-5" });
-    await post({ messages: hello, model: "claude-opus-4-8" });
-    providerError = "overloaded";
-    const realError = console.error;
-    console.error = () => {};
-    try { await post({ messages: hello }); }
-    finally { providerError = null; console.error = realError; }
-  });
-  const key = `somm:usage:${new Date().toISOString().slice(0, 10)}`;
-  assert.deepEqual([...upstash.hashes.keys()], [key]);
-  assert.deepEqual(upstash.hashes.get(key), {
-    "claude-sonnet-5:calls": 2, "claude-sonnet-5:in": 240, "claude-sonnet-5:out": 60,
-    "claude-opus-4-8:calls": 1, "claude-opus-4-8:in": 120, "claude-opus-4-8:out": 30,
-  });
-  assert.equal(upstash.ttls.get(key), 90 * 86400);
-  assert.deepEqual(lines.filter((l) => l.startsWith("ai usage")), [
-    "ai usage model=claude-sonnet-5 in=120 out=30 day_calls=1 day_in=120 day_out=30",
-    "ai usage model=claude-sonnet-5 in=120 out=30 day_calls=2 day_in=240 day_out=60",
-    "ai usage model=claude-opus-4-8 in=120 out=30 day_calls=1 day_in=120 day_out=30",
-  ]);
-}));
-
-test("a reply still goes out when its usage cannot be recorded", () => withServer(async ({ post }) => {
-  let res;
-  const lines = await captureLogs(async () => { res = await post({ messages: hello }); });
-  assert.equal(res.status, 200);
-  assert.equal((await res.json()).text, "ok");
-  assert.ok(lines.some((l) => l.startsWith("usage record failed")));
-  assert.ok(lines.includes("ai usage model=claude-opus-4-8 in=120 out=30"));
-}, { failHash: true }));

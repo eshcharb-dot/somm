@@ -24,7 +24,8 @@ Decision: DECISIONS.md 2026-11-08 17:41 (Q-PR002-006 b). Supabase is dropped; ol
 Device ID: `crypto.randomUUID()` generated on first launch, in `localStorage["somm_device_id"]`, sent as the `X-Device-Id` header. The server validates it against `^[0-9a-f-]{36}$`.
 
 - `somm:rating:{deviceId}` — LIST of JSON `{wine_name,type,region,grape,rating,context,price,ts}`. `LPUSH` + `LTRIM 0 499`, TTL 180 days (refreshed on write).
-- `somm:feedback` — LIST of JSON `{id,deviceId,message,context,url,kind,ts}`. `LPUSH` + `LTRIM 0 1999`, no TTL (the owner reads it with `LRANGE`).
+- `somm:feedback` — LIST of JSON `{id,deviceId,message,context,url,kind,ts}` for typed feedback. `LPUSH` + `LTRIM 0 1999`, no TTL (the owner reads it with `LRANGE`).
+- `somm:errors` — same shape for automatic error reports, `LTRIM 0 499`.
 - `somm:fav` — optional ZSET, `ZINCRBY` by wine name when rating >= 4 (only if the crowd-favorites UI is kept).
 - `somm:rl:{route}:{ip}` — existing `INCR` + `EXPIRE` limiter, reused.
 
@@ -35,7 +36,7 @@ Free-tier sizing: 500 ratings x ~300 B = ~150 KB per device at the cap, so a sma
 All use the existing `upstashIncr` rate limiter and fail closed (503) without a durable store. CORS is unchanged (GitHub Pages origin). Body limit 8 KB on these routes.
 
 - `POST /api/rating` — body `{wine:{name,type,region,grape,price}, rating(1..5), context}`. Truncate strings to 200 chars; 30 writes/min/IP and 300/day/device.
-- `POST /api/feedback` — body `{message<=2000, context<=100, url<=300, kind: "feedback"|"error"}`. 5/min/IP and 20/day/device for feedback; errors 10/day/device.
+- `POST /api/feedback` — body `{message<=2000, context<=100, url<=300, kind: "feedback"|"error"}`. 5/min/IP and 20/day/device for feedback; errors 10/day/device. Per IP: errors 10/min, and 40/day for each kind.
 - `DELETE /api/me` — deletes `somm:rating:{deviceId}`. 5/min/IP.
 - `GET /api/admin/feedback` — **skip for now**; the owner reads feedback via the Upstash console or `vercel env pull` plus curl. (Adding a token-protected admin read is a possible follow-up.)
 - `/api/ai`: drop the JWT path; the budget key is `deviceId` when valid, else IP, with the existing IP cap still applied (so a device ID cannot be rotated to bypass the cost cap).

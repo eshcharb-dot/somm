@@ -83,6 +83,34 @@ test("feedback: stores, caps message, requires message, errors limited to 10/day
   } finally { await done(); }
 });
 
+test("feedback: error reports go to their own list and can't push typed feedback out", async () => {
+  const { up, call, done } = await setup();
+  try {
+    up.lists.set("somm:feedback", Array.from({ length: 2000 }, (_, i) => `old${i}`));
+    up.lists.set("somm:errors", Array.from({ length: 500 }, (_, i) => `err${i}`));
+    assert.equal((await call("/api/feedback", { message: "boom", kind: "error" })).status, 200);
+    assert.equal(up.lists.get("somm:feedback").length, 2000);
+    assert.equal(up.lists.get("somm:feedback")[1999], "old1999");
+    assert.equal(up.lists.get("somm:errors").length, 500);
+    assert.equal(JSON.parse(up.lists.get("somm:errors")[0]).message, "boom");
+  } finally { await done(); }
+});
+
+test("feedback: one IP is limited to 40/day even when it rotates device IDs", async () => {
+  const { up, call, done } = await setup();
+  const device = "123e4567-e89b-12d3-a456-426614174999";
+  const dayKey = () => [...up.counters.keys()].find((k) => k.startsWith("somm:rlipd:feedback:"));
+  try {
+    assert.equal((await call("/api/feedback", { message: "first" })).status, 200);
+    up.counters.set(dayKey(), 39); // fast-forward: the per-minute limit stops a real loop at 5
+    assert.equal((await call("/api/feedback", { message: "40th" }, { device })).status, 200);
+    const res = await call("/api/feedback", { message: "41st" }, { device: device.replace(/999$/, "998") });
+    assert.equal(res.status, 429);
+    assert.equal(up.lists.get("somm:feedback").length, 2);
+    assert.equal(up.ttls.get(dayKey()), 86400);
+  } finally { await done(); }
+});
+
 test("DELETE /api/me removes the device's ratings", async () => {
   const { up, call, done } = await setup();
   try {

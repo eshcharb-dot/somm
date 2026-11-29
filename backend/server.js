@@ -322,8 +322,9 @@ async function upstashCmd(args) { return (await upstashPost("", args)).result; }
 function clip(v, n) { return typeof v === "string" ? v.slice(0, n) : ""; }
 
 // Shared guard for the storage routes: durable store required, body size cap, valid device ID,
-// per-IP/minute and per-device/day limits. Returns the deviceId, or null after sending a response.
-async function guardStore(req, res, route, perMinIp, perDayDevice) {
+// per-IP/minute, per-IP/day and per-device/day limits (the device ID is caller-chosen, so only the IP
+// limits bound a script that rotates it). Returns the deviceId, or null after sending a response.
+async function guardStore(req, res, route, { perMinIp, perDayIp, perDayDevice }) {
   if (!HAS_DURABLE_STORE) { res.status(503).json({ error: "Storage temporarily unavailable" }); return null; }
   if (JSON.stringify(req.body || {}).length > MAX_STORE_BODY_BYTES) { res.status(413).json({ error: "Body too large" }); return null; }
   const deviceId = String(req.get("x-device-id") || "");
@@ -331,6 +332,8 @@ async function guardStore(req, res, route, perMinIp, perDayDevice) {
   try {
     const ipCount = await upstashIncr(`somm:rl:${route}:${req.ip}`, 60);
     if (ipCount > perMinIp) { res.status(429).json({ error: "Too many requests" }); return null; }
+    const ipDayCount = await upstashIncr(`somm:rlipd:${route}:${req.ip}:${todayKeyUTC()}`, 86400);
+    if (ipDayCount > perDayIp) { res.status(429).json({ error: "Daily limit reached" }); return null; }
     const devCount = await upstashIncr(`somm:rld:${route}:${deviceId}:${todayKeyUTC()}`, 86400);
     if (devCount > perDayDevice) { res.status(429).json({ error: "Daily limit reached" }); return null; }
   } catch (e) {
@@ -342,7 +345,7 @@ async function guardStore(req, res, route, perMinIp, perDayDevice) {
 }
 
 app.post("/api/rating", async (req, res) => {
-  const deviceId = await guardStore(req, res, "rating", 30, 300);
+  const deviceId = await guardStore(req, res, "rating", { perMinIp: 30, perDayIp: 1000, perDayDevice: 300 });
   if (!deviceId) return;
   const b = req.body || {};
   const w = b.wine && typeof b.wine === "object" ? b.wine : {};
@@ -370,7 +373,9 @@ app.post("/api/rating", async (req, res) => {
 app.post("/api/feedback", async (req, res) => {
   const b0 = req.body || {};
   const isError = b0.kind === "error";
-  const deviceId = await guardStore(req, res, isError ? "error" : "feedback", isError ? 10 : 5, isError ? 10 : 20);
+  const deviceId = await guardStore(req, res, isError ? "error" : "feedback", isError
+    ? { perMinIp: 10, perDayIp: 40, perDayDevice: 10 }
+    : { perMinIp: 5, perDayIp: 40, perDayDevice: 20 });
   if (!deviceId) return;
   const message = clip(b0.message, 2000).trim();
   if (!message) return res.status(400).json({ error: "message required" });
@@ -379,8 +384,10 @@ app.post("/api/feedback", async (req, res) => {
     url: clip(b0.url, 300), kind: isError ? "error" : "feedback", ts: Date.now(),
   };
   try {
-    await upstashCmd(["LPUSH", "somm:feedback", JSON.stringify(entry)]);
-    await upstashCmd(["LTRIM", "somm:feedback", "0", "1999"]);
+    // Separate lists: automatic error reports must never push typed feedback out.
+    const [key, last] = isError ? ["somm:errors", "499"] : ["somm:feedback", "1999"];
+    await upstashCmd(["LPUSH", key, JSON.stringify(entry)]);
+    await upstashCmd(["LTRIM", key, "0", last]);
     res.json({ ok: true });
   } catch (e) {
     console.warn("feedback store failed:", e.message);
@@ -389,7 +396,7 @@ app.post("/api/feedback", async (req, res) => {
 });
 
 app.delete("/api/me", async (req, res) => {
-  const deviceId = await guardStore(req, res, "me", 5, 20);
+  const deviceId = await guardStore(req, res, "me", { perMinIp: 5, perDayIp: 100, perDayDevice: 20 });
   if (!deviceId) return;
   try {
     await upstashCmd(["DEL", `somm:rating:${deviceId}`]);

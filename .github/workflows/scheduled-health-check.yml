@@ -6,16 +6,17 @@ name: Scheduled Health Check
 # in backend/server.js, which takes down 100% of the app's core AI feature for every user) would
 # otherwise go unnoticed until users complained. This reuses the same scripts/smoke-test.js
 # suite — which hits /health AND makes one real /api/ai call — against the live production URL
-# on an hourly timer, so an outage like that is caught within the hour instead of via bug
-# reports. Failures here surface as a red run in the Actions tab (and, if notifications are
-# enabled, an email/GitHub notification to the repo).
+# on a timer, so an outage like that is caught without waiting for bug reports. The cron asks
+# for hourly runs, but GitHub does not start them on time: in late November 2026 they landed
+# about every 5-10 hours, so an outage can go unnoticed for that long. Failures here surface as
+# a red run in the Actions tab (and, if notifications are enabled, an email/GitHub notification to the repo).
 #
 # Override the target URL with a repo secret (Settings → Secrets and variables → Actions →
 # SMOKE_TEST_URL) if the production backend ever moves; otherwise this defaults to the same
 # BACKEND_URL the frontend calls (see src/js/ai.js).
 on:
   schedule:
-    - cron: "0 * * * *" # hourly
+    - cron: "0 * * * *" # requested hourly; actual runs are far less frequent (see above)
   workflow_dispatch: {}
 
 jobs:
@@ -25,8 +26,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
       - name: Smoke test the live production backend

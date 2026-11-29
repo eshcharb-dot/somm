@@ -17,8 +17,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
       - run: node --test src/js/__tests__/*.test.js
@@ -29,7 +29,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Stamp service worker cache with build SHA
         # src/sw.js hardcoding a static CACHE_NAME meant the SW script's bytes never changed
         # across deploys, so browsers never re-ran install/activate and already-installed

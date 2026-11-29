@@ -168,7 +168,10 @@ async function callAI({ messages, system, provider, model, maxTokens }) {
       const err = await res.json().catch(() => ({}));
       // Prefer the backend's specific message (e.g. daily budget vs per-minute rate limit)
       // over a generic one — it tells the user what actually happened and what to do.
-      if (res.status === 429) throw new Error(err.error || "Rate limited — wait a moment and try again.");
+      if (res.status === 429) {
+        // A limit doing its job, not a bug: `expected` keeps it out of the error reports.
+        throw Object.assign(new Error(err.error || "Rate limited — wait a moment and try again."), { expected: true });
+      }
       if (res.status === 503) throw new Error(err.error || "AI service unavailable — try again later.");
       // Raw upstream 5xx strings ("Backend error 500", provider JSON fragments) read as
       // off-brand technical debris coming out of Vera's warm persona. The backend already

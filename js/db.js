@@ -102,6 +102,7 @@ function deleteMyData() {
 
 // Write-only error visibility; must never throw or block the UI.
 async function logError(source, context, err) {
+  if (err && err.expected) return;
   try {
     const msg = String((err && err.message) || err || "unknown error").slice(0, 1000);
     await _api("POST", "/api/feedback", {

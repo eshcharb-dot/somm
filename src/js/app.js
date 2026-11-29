@@ -85,6 +85,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   loadChat();
   SommAI.initFxRates(); // non-blocking — rates cached for prompt injection
   window.addEventListener("online", () => SommAI.initFxRates());
+  // Ratings made without a connection are sent once there is one again.
+  SommDB.flushRatings();
+  window.addEventListener("online", () => SommDB.flushRatings());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") SommDB.flushRatings();
+  });
   if (!state.profile.onboarded) {
     showOnboarding();
   } else {
@@ -448,15 +454,14 @@ const RATE_BUTTONS_HTML = `
 // Shared by wineCardEl and srPickCard. Rating trains the profile IMMEDIATELY
 // (learnFromRating), so a mis-tap — or rating a wine the vision scan misidentified — would
 // otherwise permanently teach Vera the wrong palate. Undo restores a pre-rating snapshot and
-// re-arms the buttons. Cloud-side: the wine_ratings row isn't deleted on undo (saveRating
-// returns no row id), but the snapshot push that follows overwrites the cloud palate, which
-// is what recommendation quality actually depends on.
+// re-arms the buttons. Server-side: undo withdraws a rating that is still waiting to be sent;
+// one already sent stays there.
 function bindRateButtons(el, wine, context) {
   $$(".rate", el).forEach((btn) => btn.addEventListener("click", () => {
     const rating = btn.dataset.r;
     const snapshot = JSON.stringify(state.profile);
     SommProfile.learnFromRating(state.profile, wine, rating, context);
-    SommDB.saveRating(wine, rating, context);
+    const queuedId = SommDB.saveRating(wine, rating, context);
     SommDB.saveProfile(state.profile, state.settings);
     const actions = $(".wc-actions", el);
     actions.innerHTML = `<span class="rated">${
@@ -465,6 +470,7 @@ function bindRateButtons(el, wine, context) {
     $(".rated-undo", el).addEventListener("click", () => {
       state.profile = Object.assign(SommProfile.defaultProfile(), JSON.parse(snapshot));
       SommProfile.saveProfile(state.profile);
+      SommDB.cancelRating(queuedId);
       SommDB.saveProfile(state.profile, state.settings);
       actions.innerHTML = RATE_BUTTONS_HTML;
       bindRateButtons(el, wine, context);
@@ -1382,7 +1388,7 @@ function renderYou() {
 
   const deleteBtn = $("#p-delete-cloud");
   if (deleteBtn) deleteBtn.addEventListener("click", async () => {
-    const ok = await sommConfirm("Permanently delete the ratings this device has sent to our servers? Your local profile and chat are not affected.", { confirmLabel: "Delete", danger: true });
+    const ok = await sommConfirm("Permanently delete the ratings this device has sent to our servers? Any still waiting to be sent are discarded. Your local profile and chat are not affected.", { confirmLabel: "Delete", danger: true });
     if (!ok) return;
     deleteBtn.disabled = true;
     deleteBtn.textContent = "Deleting…";

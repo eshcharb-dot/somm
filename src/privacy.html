@@ -42,7 +42,8 @@
     <li><strong>Anonymous cloud storage:</strong> there are no accounts. Each device gets a random
       ID. When you rate a wine or send feedback, that rating/feedback (and, for feedback, the page
       you were on) is stored on our backend (Upstash Redis) under that random ID — not tied to your
-      name or email. Your taste profile and chat history stay on your device.</li>
+      name or email. A rating made while offline waits on your device and is sent once you're
+      back online. Your taste profile and chat history stay on your device.</li>
     <li><strong>Photos:</strong> when you scan a bottle, shelf, wine list or menu, the photo is
       sent to our backend and forwarded to Anthropic's Claude API for analysis. Photos are never
       stored on our servers; your recent scans (including the photo) are kept on your device
@@ -63,7 +64,7 @@
   <ul>
     <li><strong>Export</strong> your profile as JSON any time from the You tab.</li>
     <li><strong>Reset</strong> everything stored locally on this device from the You tab.</li>
-    <li><strong>Delete your cloud data</strong> (the ratings stored under this device's random ID)
+    <li><strong>Delete your cloud data</strong> (the ratings stored under this device's random ID, plus any still waiting to be sent)
       permanently from the You tab. Submitted feedback messages are kept for product improvement.</li>
   </ul>
 

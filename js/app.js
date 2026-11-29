@@ -776,7 +776,7 @@ async function runScanAnalysis(img, mode) {
   const myToken = ++state.scanAbortToken;
   showScanResultScreen(img, mode, null); // loading state immediately
   try {
-    await SommAI.initFxRates(); // ensure fresh rates before building prompt
+    await SommAI.ensureFxRates(); // waits only when there are no rates at all
     const system = SommAI.buildScanSystemPrompt(state.profile, mode, state.settings.currency);
     const userText = {
       bottle: "Analyze this bottle for me.",

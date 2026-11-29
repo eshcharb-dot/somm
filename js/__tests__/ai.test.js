@@ -301,6 +301,34 @@ test("a rates request that never answers is given up on, keeping the stored rate
   assert.equal(ai.convertFromEUR(10, "₪"), 40);
 });
 
+test("a scan waits for exchange rates only when there are none stored", async () => {
+  const pending = [];
+  const slow = () => new Promise((resolve) => pending.push(resolve));
+  const reply = { ok: true, json: async () => ({ rates: { ...RATES, ILS: 5 } }) };
+  const settled = (p) => Promise.race([
+    p.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 50)),
+  ]);
+
+  const storage = makeLocalStorage();
+  storage.setItem("somm.fx", JSON.stringify({ rates: RATES, ts: 1 }));
+  const stored = loadAI(storage, slow);
+  const quick = stored.ensureFxRates();
+  assert.equal(await settled(quick), true);
+  assert.equal(stored.convertFromEUR(10, "₪"), 40);
+  assert.equal(pending.length, 1); // the refresh still went out
+  pending.shift()(reply);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(stored.convertFromEUR(10, "₪"), 50);
+
+  const empty = loadAI(makeLocalStorage(), slow);
+  const waiting = empty.ensureFxRates();
+  assert.equal(await settled(waiting), false);
+  pending.shift()(reply);
+  await waiting;
+  assert.equal(empty.convertFromEUR(10, "₪"), 50);
+});
+
 test("parseScanResult drops unusable picks and blanks wrong-typed fields", () => {
   const raw = { summary: { a: 1 }, picks: [null, "x", { type: "red" },
     { name: "Odd", vintage: 2019, price_verdict: ["x"], match: "85%", attrs: "bold", rank: "first" }] };

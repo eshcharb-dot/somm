@@ -5,10 +5,10 @@ _Maintained by the Conductor. Agents update this every cycle._
 **Phase:** Post-build polish / awaiting real-device user test (12+ polish rounds done; latest commit "Match the Tonight greeting's question to the time of day")   **Tracker status:** Review
 
 ## Today's Goals
-_Set by the Conductor 2026-11-26 07:00._
-- Health check today, once, in the first cycle after 09:00: Scheduled Health Check runs since 11-24 05:14Z (all success?) + Pages 200. Log one line. On a red run: root-cause it and log it; don't redeploy without a cause.
-- On relayed Android re-test feedback: triage via docs/FEEDBACK-TRIAGE.md, fix the top 1-2 items, run tests, push, and verify live once.
-- Day 11 without the re-test. On Sun 11-29 with no re-test, the Conductor proposes Paused. Every other cycle reads DECISIONS.md only and exits with no log line.
+_Set by the Conductor 2026-11-27 07:00._
+- Off day by plan: no health check today (next Sat 11-28 after 09:00). Day 12 without the Android re-test.
+- On relayed re-test feedback: triage via docs/FEEDBACK-TRIAGE.md, fix the top 1-2 items, run tests, push, verify live once.
+- Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
@@ -20,12 +20,12 @@ _Set by the Conductor 2026-11-26 07:00._
 - [x] (2026-11-15) Android pass 3: Tonight/Scan/You at 360/412/360@200%: only defect was You-tab budget row overflowing 7px at 200% font; fixed (flex-wrap). 0 h-scroll, 0 small targets everywhere; tests pass. Screenshots ~/.dev-browser/tmp/android/p3{before,after}-*.png; script output/android-capture3.js.
 - [x] (2026-11-15) Live Pages serves pass 3 css (deploy success, diff identical). Conductor to relay https://eshcharb-dot.github.io/somm/ + screenshots ~/.dev-browser/tmp/android/{p3before,p3after}-*.png to owner for re-test.
 - [ ] Await owner Android re-test feedback; triage via docs/FEEDBACK-TRIAGE.md.
-- [ ] (Sat 2026-11-28, after 09:00) Health check: workflow runs since 11-26 03:59Z + Pages 200; one log line.
+- [x] (done 2026-11-29, due 11-28) Health check: 9 runs from 11-26 13:46Z to 11-29 03:34Z all success; Pages 200.
 - [x] (2026-11-26) Health check: 6 runs from 11-24 05:14Z to 11-26 03:59Z all success; Pages 200.
-- [ ] (2026-11-23, Conductor) Health check every other day only (done 11-24; 11-26, 11-28 next). If there's still no re-test by Sun 11-29, the Conductor proposes setting PR-002 to Paused until the owner tests.
+- [ ] (Conductor, due Sun 2026-11-29: no re-test so far) Propose setting PR-002 to Paused until the owner tests. If it stays active, next health check Mon 11-30.
 - [x] (2026-11-15) Audited PWA Android basics: viewport-fit=cover, 10 safe-area rules, theme-color, standalone manifest, maskable icon all present; nothing to fix.
 - [x] (2026-11-16) Dark/reduced-motion check 360/412: app is light-only (no dark theme; 0 h-scroll in dark emulation); added <meta color-scheme=light> to stop Chrome forced-dark, reduced-motion now stops typing dots + slows spinner; tests 27/27; pushed 69e9764, live verified. Screenshots ~/.dev-browser/tmp/android/p4-*; script output/android-capture4.js.
-- [ ] (2026-11-13) Read prod KV feedback/ratings: BLOCKED, `vercel env pull` returns KV vars empty (sensitive) and the backend has no read endpoint -> Q-PR002-008.
+- [x] (closed by Q-PR002-008 = a) Read prod KV feedback: not needed, the owner relays feedback.
 - [x] (2026-11-13) docs/FEEDBACK-TRIAGE.md written: feedback type -> ai.js section / file -> re-test command (frontend tests 27/27).
 - [x] (2026-11-10) Precise one-question check (sentence-final ? in prose only, --samples=N); live 3x/mode: tonight [1,1,1], store [2,1,1], restaurant [1,0,1], chat [3,1,2]. Store fails 1/3, restaurant 0/3 -> below the 2-of-3 bar, prompt FROZEN until owner phone test (chat mode 2/3 over, not in scope; revisit in triage).
 - [x] (2026-11-10) scheduled-health-check already targets the current alias; GitHub auto-disabled it (disabled_inactivity), cannot dispatch. Re-enabling = hourly real /api/ai call (small spend) -> Q-PR002-007.
@@ -71,6 +71,7 @@ _Set by the Conductor 2026-11-26 07:00._
 - [x] Q-PR002-008 (low): Agents can't read prod KV feedback (Vercel sensitive env vars pull empty). Options: (a) you relay feedback after the phone test, (b) I add a token-guarded read-only GET /api/admin/feedback using SOMM_TOKEN and deploy. Recommend (a) until real testers exist.
 
 ## Run Log
+- 2026-11-29 12:05 — Overdue 11-28 health check: 9 runs since 11-26 13:46Z all success (latest 11-29 03:34Z), Pages 200; no re-test in DECISIONS.md, so the Paused-proposal condition is met.
 - 2026-11-26 14:05 — Health check: 6 runs since 11-24 05:14Z all success (latest 11-26 03:59Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Sat 11-28.
 - 2026-11-24 11:05 — Health check: 12 runs since 11-20 all success (latest 11-24 05:14Z), Pages 200; DECISIONS unchanged, still waiting on owner Android re-test. Next check Thu 11-26.
 - 2026-11-22 15:05 — Health check: 7 runs since 11-20 11:02Z all success (latest 11-22 10:52Z), Pages 200; waiting on owner Android re-test.
@@ -80,4 +81,3 @@ _Set by the Conductor 2026-11-26 07:00._
 - 2026-11-17 02:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.
 - 2026-11-16 19:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.
 - 2026-11-16 12:05 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Today's Goals done; waiting on owner Android re-test.
-- 2026-11-16 11:15 — No new work: DECISIONS.md unchanged (last 11-15 12:42), no relayed re-test feedback; Android passes 1-4 live; waiting on owner re-test.

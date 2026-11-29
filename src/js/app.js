@@ -1064,7 +1064,7 @@ function msgEl(m) {
   }
   el.appendChild(inner);
   if (m.retry) {
-    // Timed-out replies get a real retry affordance instead of a dead-end error bubble —
+    // Timed-out and unsent requests get a real retry affordance instead of a dead-end error bubble —
     // tapping it resends the exact request that failed (see retryVeraMessage).
     el.classList.add("msg-retry");
     inner.title = "Tap to retry";
@@ -1094,7 +1094,7 @@ function onChatSubmit(e) {
   sendToVera(text);
 }
 
-// Re-sends the exact request behind a failed (timed-out) reply — removes the dead error
+// Re-sends the exact request behind a failed reply — removes the dead error
 // bubble and re-runs the request with the same text/image, without duplicating the user's
 // original message bubble (it's already in state.chat from the first attempt).
 function retryVeraMessage(failedMsg) {
@@ -1172,17 +1172,16 @@ async function requestVeraReply(text, image, upTo) {
     SommDB.saveMessage("assistant", prose, mode, cards);
     announceForScreenReader(prose);
   } catch (err) {
-    // Timeouts are the one failure mode worth a real retry affordance — network errors and
-    // rate/budget limits need the user to actually do something different (check connection,
-    // wait), so only wire up "tap to retry" for the timeout case (see ai.js's AbortError copy).
-    const isTimeout = /tap to try again/i.test(err.message);
+    // "Tap to retry" for timeouts and dropped connections (flagged in ai.js). Rate and budget
+    // limits get none: resending straight away would just hit the same wall.
+    const canRetry = !!err.retryable;
     SommDB.logError("client", `chat:${mode}`, err);
     state.chat.push({
       role: "assistant",
       text: `⚠️ ${err.message}`,
-      retry: isTimeout ? true : null,
-      retryText: isTimeout ? text : null,
-      retryImage: isTimeout ? image : null,
+      retry: canRetry ? true : null,
+      retryText: canRetry ? text : null,
+      retryImage: canRetry ? image : null,
     });
     announceForScreenReader(err.message);
   } finally {

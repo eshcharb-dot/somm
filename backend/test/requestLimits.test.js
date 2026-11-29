@@ -1,0 +1,110 @@
+// What /api/ai lets a caller spend. The shared token ships in the public frontend bundle, so
+// every field of the request body has to be treated as attacker-controlled.
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { startFakeUpstash, closeServer, freshServer } = require("./helpers");
+
+// Stand in for the Anthropic API: capture what the server forwards, let everything else
+// (the fake Upstash) go through the real node-fetch.
+const fetchPath = require.resolve("node-fetch");
+const realFetch = require(fetchPath);
+const forwarded = [];
+require.cache[fetchPath].exports = (url, opts) => {
+  if (!String(url).startsWith("https://api.anthropic.com/")) return realFetch(url, opts);
+  forwarded.push(JSON.parse(opts.body));
+  return Promise.resolve({ ok: true, json: async () => ({ content: [{ type: "text", text: "ok" }] }) });
+};
+
+async function withServer(fn) {
+  const upstash = await startFakeUpstash();
+  const { app } = freshServer({
+    VERCEL: "1", SOMM_TOKEN: "t", ANTHROPIC_API_KEY: "fake-key", GROQ_API_KEY: undefined,
+    KV_REST_API_URL: upstash.url, KV_REST_API_TOKEN: "x",
+  });
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const post = (body) => fetch(`http://127.0.0.1:${server.address().port}/api/ai`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-somm-token": "t" },
+    body: JSON.stringify(body),
+  });
+  const charged = () => [...upstash.counters]
+    .filter(([k]) => k.startsWith("somm:daybudget:"))
+    .reduce((sum, [, v]) => sum + v, 0);
+  forwarded.length = 0;
+  try { await fn({ post, charged }); }
+  finally { await closeServer(server); await closeServer(upstash.server); }
+}
+
+const hello = [{ role: "user", content: "hi" }];
+const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "aGk=" } };
+
+test("a negative maxTokens cannot credit the daily budget", () => withServer(async ({ post, charged }) => {
+  await post({ messages: hello, maxTokens: -1_000_000_000 });
+  assert.equal(charged(), 1500);
+  assert.equal(forwarded[0].max_tokens, 1500);
+}));
+
+test("tiny requests are charged a floor, so maxTokens:1 does not buy unlimited calls", () => withServer(async ({ post, charged }) => {
+  await post({ messages: hello, maxTokens: 1 });
+  assert.equal(charged(), 1500);
+  assert.equal(forwarded[0].max_tokens, 1);
+}));
+
+test("maxTokens is a capped integer", () => withServer(async ({ post, charged }) => {
+  await post({ messages: hello, maxTokens: 999999.7 });
+  assert.equal(charged(), 4096);
+  assert.equal(forwarded[0].max_tokens, 4096);
+}));
+
+test("only the app's own models are forwarded; anything else gets the default", () => withServer(async ({ post }) => {
+  for (const model of ["claude-sonnet-5", "claude-opus-4-8", "some-pricier-model", undefined]) {
+    await post({ messages: hello, model });
+  }
+  assert.deepEqual(forwarded.map((f) => f.model),
+    ["claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-8", "claude-opus-4-8"]);
+}));
+
+test("oversized or unexpected input is rejected before it is charged or forwarded", () => withServer(async ({ post, charged }) => {
+  const big = "x".repeat(80_001);
+  const bad = [
+    { messages: [] },
+    { messages: [{ role: "user", content: big }] },
+    { messages: [{ role: "user", content: [{ type: "text", text: big }] }] },
+    { messages: hello, system: big },
+    { messages: hello, system: [{ type: "text", text: "hi" }] },
+    { messages: Array(21).fill(hello[0]) },
+    { messages: [{ role: "user", content: [image, image, image] }] },
+    { messages: [{ role: "user", content: [{ type: "image", source: { type: "url", url: "https://example.com/a.jpg" } }] }] },
+    { messages: [{ role: "user", content: [{ type: "document", source: {} }] }] },
+    { messages: [{ role: "user", content: { text: big } }] },
+    { messages: [null] },
+  ];
+  for (const body of bad) {
+    const res = await post(body);
+    assert.equal(res.status, 400, JSON.stringify(body).slice(0, 120));
+  }
+  assert.equal(charged(), 0);
+  assert.equal(forwarded.length, 0);
+}));
+
+test("the app's largest real requests still pass: scan with photo, 12-turn chat", () => withServer(async ({ post }) => {
+  const scan = await post({ system: "s".repeat(8000), maxTokens: 3500, model: "claude-opus-4-8",
+    messages: [{ role: "user", content: [image, { type: "text", text: "Analyze this wine shelf." }] }] });
+  assert.equal(scan.status, 200);
+  const turns = Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "y".repeat(2000) }));
+  const chat = await post({ system: "s".repeat(8000), maxTokens: 1500, model: "claude-sonnet-5", messages: turns });
+  assert.equal(chat.status, 200);
+}));
+
+test("every model the frontend and smoke test ask for is on the allowlist", () => {
+  const { ALLOWED_MODELS } = require("../server");
+  const root = path.join(__dirname, "..", "..");
+  const used = ["src/js/app.js", "backend/scripts/smoke-test.js"]
+    .flatMap((f) => fs.readFileSync(path.join(root, f), "utf8").match(/claude-[a-z0-9-]+/g) || []);
+  assert.ok(used.length >= 3);
+  for (const m of used) assert.ok(ALLOWED_MODELS.includes(m), `${m} missing from ALLOWED_MODELS`);
+});

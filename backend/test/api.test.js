@@ -135,7 +135,7 @@ test("POST /api/ai: vision request from an anonymous caller is allowed when REQU
     const res = await fetch(`${baseUrl(server)}/api/ai`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-somm-token": "correct-token" },
-      body: JSON.stringify({ messages: [{ role: "user", content: [{ type: "image", source: {} }] }] }),
+      body: JSON.stringify({ messages: [{ role: "user", content: [{ type: "image", source: { type: "base64" } }] }] }),
     });
     // No provider key configured in this test, so it can't succeed end-to-end — the point here
     // is just that it gets PAST the auth-for-vision gate (503 "no provider", not 401).

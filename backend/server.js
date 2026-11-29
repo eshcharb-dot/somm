@@ -215,6 +215,39 @@ async function verifySupabaseUser(authHeader) {
   }
 }
 
+// Request limits. SOMM_TOKEN ships in the public frontend bundle, so every body field is
+// caller-controlled: without these, the daily budget (charged on maxTokens alone) can be
+// credited with a negative value, sidestepped with maxTokens:1, or made meaningless by a huge
+// prompt or a pricier model. The app's real requests sit well inside all of them.
+const ALLOWED_MODELS = ["claude-opus-4-8", "claude-sonnet-5"]; // first entry is the default
+const DEFAULT_MAX_TOKENS = 1500;
+const MAX_OUTPUT_TOKENS = 4096;
+const MIN_BUDGET_CHARGE = 1500; // the app never asks for less
+const MAX_MESSAGES = 20; // the app sends at most 12
+const MAX_TEXT_CHARS = 80_000; // system prompt + all message text
+const MAX_IMAGES = 2; // the app sends at most 1
+
+// Returns an error string for a request the app would never send, otherwise null.
+function checkAIInput(messages, system) {
+  if (!messages.length || messages.length > MAX_MESSAGES) return "Invalid number of messages";
+  if (system != null && typeof system !== "string") return "'system' must be a string";
+  let chars = (system || "").length;
+  let images = 0;
+  for (const m of messages) {
+    const content = m && m.content;
+    if (typeof content === "string") { chars += content.length; continue; }
+    if (!Array.isArray(content)) return "Invalid message content";
+    for (const block of content) {
+      if (block && block.type === "text" && typeof block.text === "string") chars += block.text.length;
+      else if (block && block.type === "image" && block.source && block.source.type === "base64") images++;
+      else return "Unsupported content block";
+    }
+  }
+  if (chars > MAX_TEXT_CHARS) return "That message is too long — try a shorter one.";
+  if (images > MAX_IMAGES) return "Too many photos in one request";
+  return null;
+}
+
 // POST /api/ai — main AI endpoint
 // Body: { provider: "claude" | "groq", messages, system, model, maxTokens }
 app.post("/api/ai", async (req, res) => {
@@ -227,12 +260,14 @@ app.post("/api/ai", async (req, res) => {
     return res.status(403).json({ error: "Forbidden" });
   }
 
-  const { provider = "claude", messages, system, model, maxTokens: requestedMaxTokens = 1500 } = req.body;
+  const { provider = "claude", messages, system, model: requestedModel, maxTokens: requestedMaxTokens } = req.body || {};
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: "Missing or invalid 'messages'" });
   }
   // Cap per-request token budget so no single call can generate a runaway bill.
-  const maxTokens = Math.min(Number(requestedMaxTokens) || 1500, 4096);
+  const wanted = Math.floor(Number(requestedMaxTokens));
+  const maxTokens = wanted > 0 ? Math.min(wanted, MAX_OUTPUT_TOKENS) : DEFAULT_MAX_TOKENS;
+  const model = ALLOWED_MODELS.includes(requestedModel) ? requestedModel : ALLOWED_MODELS[0];
 
   // A verified Supabase JWT (if the client sent one) ties limits to an account rather than
   // just an IP — stronger, since IPs are trivial to rotate and accounts aren't free to mint.
@@ -246,6 +281,10 @@ app.post("/api/ai", async (req, res) => {
   if (REQUIRE_AUTH_FOR_VISION && !userId && hasImageContent(messages)) {
     return res.status(401).json({ error: "Sign in to analyze photos — this keeps photo scans tied to an account." });
   }
+
+  // Also before rate limit/budget: a rejected request is never charged.
+  const inputError = checkAIInput(messages, system);
+  if (inputError) return res.status(400).json({ error: inputError });
 
   const rate = await checkRateLimit(identity);
   if (!rate.ok) {
@@ -261,7 +300,7 @@ app.post("/api/ai", async (req, res) => {
   }
 
   const budgetCap = userId ? DAILY_TOKEN_BUDGET_USER : DAILY_TOKEN_BUDGET_ANON;
-  const budget = await checkDailyBudget(identity, maxTokens, budgetCap);
+  const budget = await checkDailyBudget(identity, Math.max(maxTokens, MIN_BUDGET_CHARGE), budgetCap);
   if (!budget.ok) {
     if (budget.reason === "unavailable") {
       // Same worst-case-outage visibility gap as the rate-limit branch above.
@@ -281,7 +320,7 @@ app.post("/api/ai", async (req, res) => {
   try {
     let result;
     if (provider === "groq" && GROQ_KEY) {
-      result = await callGroq(messages, system, model, maxTokens);
+      result = await callGroq(messages, system, undefined, maxTokens); // Groq's own default model
     } else if (provider === "claude" && CLAUDE_KEY) {
       result = await callClaude(messages, system, model, maxTokens);
     } else if (CLAUDE_KEY) {
@@ -306,7 +345,7 @@ async function callClaude(messages, system, model, maxTokens) {
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: model || "claude-opus-4-8",
+      model,
       max_tokens: maxTokens,
       system,
       messages,
@@ -483,3 +522,4 @@ module.exports.checkDailyBudget = checkDailyBudget;
 module.exports.verifySupabaseUser = verifySupabaseUser;
 module.exports.hasImageContent = hasImageContent;
 module.exports.REQUESTS_PER_MINUTE = REQUESTS_PER_MINUTE;
+module.exports.ALLOWED_MODELS = ALLOWED_MODELS;

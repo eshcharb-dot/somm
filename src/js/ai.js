@@ -33,8 +33,8 @@ function loadStoredFx() {
   return { rates: null, ts: 0 };
 }
 
-// A scan waits for this before calling Vera, so a rates host that never answers is given up on;
-// the last known rates (if any) are used instead.
+// With no stored rates a scan waits for this before calling Vera, so a rates host that never
+// answers is given up on.
 const FX_TIMEOUT_MS = 5_000;
 
 async function initFxRates() {
@@ -53,6 +53,13 @@ async function initFxRates() {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+// Called before a scan prompt is built: refreshes stale rates, but only makes the caller wait
+// when there are none to use yet.
+async function ensureFxRates() {
+  const refresh = initFxRates();
+  if (!_fxCache.rates) await refresh;
 }
 
 // Build a currency block for system prompts — live rates + conversion instructions.
@@ -549,4 +556,4 @@ function displayCurrency(currency) {
   return code && _fxCache.rates && _fxCache.rates[code] ? currency : "€";
 }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, normalizeScanResult, callAI, parseWineCards, normalizeWineCard, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };
+const SommAI = { BACKEND_URL, initFxRates, ensureFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, normalizeScanResult, callAI, parseWineCards, normalizeWineCard, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates, displayCurrency };

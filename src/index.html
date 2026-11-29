@@ -41,7 +41,7 @@
       </header>
       <h2 id="tonight-greet" class="greet"></h2>
       <form id="tonight-form" class="food-form">
-        <input id="tonight-food" class="input" type="text" placeholder="What are you eating? e.g. grilled salmon" autocomplete="off">
+        <input id="tonight-food" class="input" type="text" maxlength="200" placeholder="What are you eating? e.g. grilled salmon" autocomplete="off">
         <button class="btn btn-primary" type="submit">Pair it</button>
       </form>
       <div class="quick-row">
@@ -104,7 +104,7 @@
         <div id="chat-scroll"></div>
         <div id="chat-live" class="visually-hidden" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
-          <input id="chat-input" class="input" type="text" placeholder="Ask Vera anything…" autocomplete="off" inputmode="text">
+          <input id="chat-input" class="input" type="text" maxlength="2000" placeholder="Ask Vera anything…" autocomplete="off" inputmode="text">
           <button class="btn btn-primary" type="submit" aria-label="Send">↑</button>
         </form>
       </div>
@@ -171,7 +171,7 @@
   <div class="dlg-card" role="alertdialog" aria-modal="true" aria-labelledby="dlg-message" tabindex="-1">
     <p id="dlg-message"></p>
     <div id="dlg-input-wrap" hidden>
-      <textarea class="input" id="dlg-input" rows="3"></textarea>
+      <textarea class="input" id="dlg-input" rows="3" maxlength="2000"></textarea>
     </div>
     <div class="dlg-actions">
       <button class="btn-ghost" id="dlg-cancel" type="button">Cancel</button>

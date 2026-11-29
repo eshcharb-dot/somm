@@ -15,6 +15,7 @@ const state = {
   quizAnswers: [],
   pendingImage: null,        // {b64, mediaType, dataUrl, scanMode}
   busy: false,
+  typingEl: null,            // the typing-dots bubble while a reply is pending, so re-renders keep it
   scanAbortToken: 0,         // bumped whenever the user backs out of an in-flight scan (see
                               // runScanAnalysis/closeScanResultScreen) so a late-arriving
                               // result doesn't reopen a screen the user already left.
@@ -535,6 +536,7 @@ function runTonight(text, surprise) {
   ask.className = "btn btn-outline btn-block";
   ask.textContent = "Ask Vera to go deeper →";
   ask.addEventListener("click", () => {
+    if (veraIsBusy()) return switchTab("vera"); // show the reply that's still coming
     state.chatMode = "tonight";
     switchTab("vera");
     sendToVera(surprise ? "Surprise me — what should I open tonight?" : `Tonight I'm having: ${text}. What should I open, and why?`);
@@ -564,6 +566,7 @@ function runStorePicks() {
   ask.className = "btn btn-outline btn-block";
   ask.textContent = "Ask Vera to go deeper →";
   ask.addEventListener("click", () => {
+    if (veraIsBusy()) return switchTab("vera"); // show the reply that's still coming
     state.chatMode = "store";
     switchTab("vera");
     sendToVera(`Shopping list — my budget is ${cur}${bLo}–${bHi}. Which of these styles should I prioritise and why?`);
@@ -947,6 +950,7 @@ function closeScanResultScreen() {
 }
 
 function openScanInChat(img, mode, topPick) {
+  if (veraIsBusy()) return; // stay on the result so it isn't lost
   closeScanResultScreen();
   const image = SommAI.imageForChat(img, mode);
   state.pendingImage = image;
@@ -1002,6 +1006,7 @@ function renderChat() {
     wrap.appendChild(starters);
   }
   state.chat.forEach((m) => wrap.appendChild(msgEl(m)));
+  if (state.typingEl) wrap.appendChild(state.typingEl);
   // mode chips
   $$(".mode-chip").forEach((c) => {
     const isActive = c.dataset.mode === state.chatMode;
@@ -1014,6 +1019,7 @@ function renderChat() {
       // couldn't tell anything happened and ignored one of the app's better features.
       toast(MODE_CHANGE_NOTE[state.chatMode] || "Mode changed");
       renderChat();
+      scrollChat();
     };
   });
 }
@@ -1072,6 +1078,12 @@ function msgEl(m) {
   return el;
 }
 
+// One reply at a time: anything that would start a second request checks this first.
+function veraIsBusy() {
+  if (state.busy) toast("Vera's still answering — try again in a moment");
+  return state.busy;
+}
+
 function onChatSubmit(e) {
   e.preventDefault();
   const input = $("#chat-input");
@@ -1085,7 +1097,7 @@ function onChatSubmit(e) {
 // bubble and re-runs the request with the same text/image, without duplicating the user's
 // original message bubble (it's already in state.chat from the first attempt).
 function retryVeraMessage(failedMsg) {
-  if (state.busy) return;
+  if (veraIsBusy()) return;
   const idx = state.chat.indexOf(failedMsg);
   if (idx !== -1) state.chat.splice(idx, 1);
   renderChat();
@@ -1094,6 +1106,7 @@ function retryVeraMessage(failedMsg) {
 }
 
 async function sendToVera(text, image) {
+  if (state.busy) return;
   const userMsg = { role: "user", text, dataUrl: image ? image.dataUrl : null };
   state.chat.push(userMsg);
   SommDB.saveMessage("user", text, state.chatMode);
@@ -1109,10 +1122,12 @@ async function requestVeraReply(text, image, upTo) {
   // re-opened the software keyboard over the reply the user is about to read, even when the
   // message came from a starter chip or scan handoff where they never touched the keyboard.
   const inputWasFocused = document.activeElement === $("#chat-input");
+  const mode = state.chatMode; // the user may switch chips before the reply lands
   const typing = document.createElement("div");
   typing.className = "msg assistant typing";
   typing.innerHTML = `<div class="vera-avatar sm">V</div><div class="bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>`;
   $("#chat-scroll").appendChild(typing);
+  state.typingEl = typing;
   scrollChat();
   state.busy = true;
   $("#chat-input").disabled = true;
@@ -1137,7 +1152,7 @@ async function requestVeraReply(text, image, upTo) {
     const apiMessages = SommAI.historyForModel(
       state.chat.slice(0, upTo), image, image ? scanModeNote(image.scanMode) : "");
 
-    const system = SommAI.buildSystemPrompt(state.profile, state.chatMode, state.settings.currency);
+    const system = SommAI.buildSystemPrompt(state.profile, mode, state.settings.currency);
     // Vision needs Opus; plain-text chat turns run on the cheaper Sonnet tier — same
     // approach for both abuse-cost control and everyday margin, since most chat turns
     // never touch an image. See backend/server.js for the matching per-day token budget.
@@ -1153,14 +1168,14 @@ async function requestVeraReply(text, image, upTo) {
     // A reply that was nothing but a cut-off card would otherwise render as an empty bubble.
     const prose = parsed.prose || (cards.length ? "" : "I got cut off mid-pour — ask me again?");
     state.chat.push({ role: "assistant", text: prose, cards });
-    SommDB.saveMessage("assistant", prose, state.chatMode, cards);
+    SommDB.saveMessage("assistant", prose, mode, cards);
     announceForScreenReader(prose);
   } catch (err) {
     // Timeouts are the one failure mode worth a real retry affordance — network errors and
     // rate/budget limits need the user to actually do something different (check connection,
     // wait), so only wire up "tap to retry" for the timeout case (see ai.js's AbortError copy).
     const isTimeout = /tap to try again/i.test(err.message);
-    SommDB.logError("client", `chat:${state.chatMode}`, err);
+    SommDB.logError("client", `chat:${mode}`, err);
     state.chat.push({
       role: "assistant",
       text: `⚠️ ${err.message}`,
@@ -1175,6 +1190,7 @@ async function requestVeraReply(text, image, upTo) {
     $("#chat-form").querySelector("button[type=submit]").disabled = false;
     if (inputWasFocused) $("#chat-input").focus();
     state.busy = false;
+    state.typingEl = null;
     saveChat();
     renderChat();
     scrollChat();

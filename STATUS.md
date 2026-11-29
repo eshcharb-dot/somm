@@ -11,8 +11,8 @@ _Set by the Conductor 2026-11-27 07:00._
 - Every other cycle reads DECISIONS.md only and exits with no log line. No re-test by Sun 11-29 = the Conductor proposes Paused.
 
 ## Next Steps
-- [ ] Photo input robustness: run large, HEIC and non-image files through prepareImage; the error must say what to do.
 - [ ] Offline pass (stubbed, no paid calls): what chat, scan and rating show with no network, and recovery once back online.
+- [x] (2026-11-29) Photo input robustness (headless, no paid calls): text/PDF/empty/HEIC files all said only "Couldn't read that image." for 2.6s; now each says what to do and stays up longer, the toast is no longer squeezed to half the screen, transparent images flatten to white (were black), very thin images no longer encode empty; a 48MP JPEG was already fine. Tests 39/39, CI + Pages green, 615e9ae live and checked at 360px. HEIC tested with a stub file; no real phone photo tried.
 - [x] (2026-11-29) Chat while a reply is pending (reproduced headless with a stubbed AI: dots lost on tab/mode switch, "go deeper" / "for more" reached 4 parallel requests, replies saved under the later mode): dots now survive re-renders, one request at a time with a "still answering" toast (scan result stays open), reply saved under the asking mode. Tests 38/38, CI + Pages green, 705598f live and checked on Pages in a fresh browser profile. Not tried on a real phone.
 - [x] (2026-11-29) Android Back button: the first press after a tab switch did nothing, and each overlay closed by its own button left another dead press (reproduced headless). Now tagged start entry + duplicate entries skipped; tests 38/38, CI + Pages green, ec228c7 live, 7-scenario back walk passes locally and on the live site. Not tried on a real phone.
 - [x] (2026-11-29) Wine ratings were never reaching the backend since the 11-08 storage switch (client sent "loved/fine/skip", API needs 1-5: reproduced 400s); now sends 5/3/1. Recent scan -> "Ask Vera for more" no longer sends an empty photo block (rebuilt from the saved image, else text only). Tests 38/38 frontend, CI + Pages green, 2126b37 live: real rating POSTs 200, test ratings deleted, AI stubbed. Earlier server ratings are not recoverable from here (on-device profiles were unaffected).
@@ -89,6 +89,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 20:39 — Unopenable photos now say what to do, transparent images flatten to white, toast fits the phone width; tests 39/39, 615e9ae live and verified headless.
 - 2026-11-29 20:36 — Pending Vera replies keep their typing dots and block a second parallel request; tests 38/38, 705598f live and verified headless.
 - 2026-11-29 20:25 — Fixed dead Android Back presses after tab switches and closed overlays; tests 38/38, ec228c7 live and verified headless; queued 3 new agent steps.
 - 2026-11-29 20:05 — Verified the limiter robustness fix (fbcdbe6) live and closed it: tests 34/34 + 38/38, smoke 4/4, live rate limit and expiry behave.
@@ -98,4 +99,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-29 13:05 — Cut-off wine cards no longer show raw JSON in chat; tests 31/31, c1bd8ab live, checked on Pages with a stubbed reply.
 - 2026-11-29 12:30 — Turned Sonnet 5 thinking off for text chat (was on by default) and dropped Groq from the privacy page; tests 31/31 + 29/29, 6522632 live, smoke 4/4.
 - 2026-11-29 12:27 — Removed dead Supabase auth/error-report code and the "sign in" limit message; tests 30/30 + 29/29, 7017012 live, smoke 4/4.
-- 2026-11-29 12:23 — Photo AI requests get a 90s client timeout (was 30s); tests 29/29, dc42aa2 live and verified; real scan latency not measured.

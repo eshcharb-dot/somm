@@ -1278,7 +1278,7 @@ function renderYou() {
       <p class="muted small">Beta bug, bad rec, missing feature — tell us and we'll see it.</p>
       <button class="btn btn-outline" id="you-feedback-btn">Tell Vera →</button>
       <div id="you-feedback-form" hidden style="margin-top: 10px;">
-        <textarea id="you-feedback-text" class="input" rows="3" placeholder="What happened, or what would make this better?"></textarea>
+        <textarea id="you-feedback-text" class="input" rows="3" maxlength="2000" placeholder="What happened, or what would make this better?"></textarea>
         <button class="btn btn-primary" id="you-feedback-send" style="margin-top: 8px;">Send feedback</button>
       </div>
     </section>

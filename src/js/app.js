@@ -117,6 +117,14 @@ function bindBackButton() {
     }
     if (st && st.sommTab && st.sommTab !== state.tab) {
       switchTab(st.sommTab, true);
+      return;
+    }
+    // Closing an overlay with its own button replaces our pushed entry, leaving two identical
+    // entries in a row. Landing on one that matches what's already on screen would make the back
+    // press look ignored, so step past it.
+    const resultOpen = !$("#screen-scan-result").hidden;
+    if (st && (resultOpen ? st.sommOverlay === "scanresult" : st.sommTab === state.tab)) {
+      history.back();
     }
   });
 }
@@ -322,6 +330,8 @@ function showMain() {
   $("#screen-onboarding").hidden = true;
   $("#screen-main").hidden = false;
   switchTab(state.tab || "tonight");
+  // Tag the entry we start on, so backing out of the first tab switch returns here.
+  history.replaceState({ sommTab: state.tab }, "");
 }
 
 // fromPopstate is true when this call is a reaction to the back button (see bindBackButton) —

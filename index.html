@@ -101,10 +101,10 @@
              innerHTML, so a live region there made screen readers re-announce the whole
              conversation on every message/chip tap. #chat-live only ever receives the newest
              assistant reply (see announceForScreenReader in app.js). -->
-        <div id="chat-scroll"></div>
+        <div id="chat-scroll" tabindex="-1"></div>
         <div id="chat-live" class="visually-hidden" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
-          <input id="chat-input" class="input" type="text" maxlength="2000" placeholder="Ask Vera anything…" autocomplete="off" inputmode="text">
+          <input id="chat-input" class="input" type="text" maxlength="2000" placeholder="Ask Vera anything…" aria-label="Ask Vera anything" autocomplete="off" inputmode="text">
           <button class="btn btn-primary" type="submit" aria-label="Send">↑</button>
         </form>
       </div>

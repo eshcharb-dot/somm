@@ -432,7 +432,11 @@ function showMain() {
 function switchTab(tab, fromPopstate) {
   const changed = state.tab !== tab;
   state.tab = tab;
-  $$(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   $$(".tab").forEach((t) => { t.hidden = t.id !== "tab-" + tab; });
   if (tab === "you") renderYou();
   if (tab === "vera") { renderChat(); $("#chat-scroll").scrollTop = $("#chat-scroll").scrollHeight; }
@@ -513,13 +517,13 @@ function wineCardEl(card, context) {
         <div class="wc-name">${esc(card.name)}</div>
         ${sub ? `<div class="wc-sub num">${esc(sub)}</div>` : ""}
         ${card.match != null ? `
-        <div class="rule-orn"><span>◆</span></div>
+        <div class="rule-orn" aria-hidden="true"><span>◆</span></div>
         <div class="wc-match-big num" title="Estimated fit vs your taste profile — not a guarantee">${esc(String(Number(card.match) || 0))}<sup>%</sup></div>
         <div class="wc-cap">${esc(cap)}</div>` : ""}
       </div>
       ${card.why ? `<div class="wc-why">${esc(card.why)}</div>` : ""}
       ${card.pairing ? `<div class="wc-pair">🍽 ${esc(card.pairing)}</div>` : ""}
-      <a class="wc-buy" href="https://www.wine-searcher.com/find/${encodeURIComponent(card.name)}" target="_blank" rel="noopener noreferrer">Find online →</a>
+      <a class="wc-buy" href="https://www.wine-searcher.com/find/${encodeURIComponent(card.name)}" target="_blank" rel="noopener noreferrer" aria-label="Find online: ${esc(card.name)}">Find online →</a>
       ${scalesHtml(card.attrs)}
       <div class="wc-actions">${RATE_BUTTONS_HTML}</div>
     </div>`;
@@ -540,7 +544,12 @@ const RATE_BUTTONS_HTML = `
 // otherwise permanently teach Vera the wrong palate. Undo restores a pre-rating snapshot and
 // re-arms the buttons. Server-side: undo withdraws a rating that is still waiting to be sent;
 // one already sent stays there.
+let ratedSeq = 0; // unique ids tying each Undo button to its confirmation text
 function bindRateButtons(el, wine, context) {
+  // Every card has the same three buttons, so the group says which wine they rate.
+  const group = $(".wc-actions", el);
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Rate " + (wine.name || "this wine"));
   $$(".rate", el).forEach((btn) => btn.addEventListener("click", () => {
     const rating = btn.dataset.r;
     const snapshot = JSON.stringify(state.profile);
@@ -548,9 +557,12 @@ function bindRateButtons(el, wine, context) {
     const queuedId = SommDB.saveRating(wine, rating, context);
     SommDB.saveProfile(state.profile, state.settings);
     const actions = $(".wc-actions", el);
-    actions.innerHTML = `<span class="rated">${
+    const noteId = "rated-" + (++ratedSeq);
+    actions.innerHTML = `<span class="rated" id="${noteId}">${
       rating === "love" ? "Noted — more like this ♥" : rating === "ok" ? "Noted." : "Got it — steering away."
-    } <em>(profile ${SommProfile.confidencePct(state.profile)}%)</em></span><button class="btn-ghost rated-undo">Undo</button>`;
+    } <em>(profile ${SommProfile.confidencePct(state.profile)}%)</em></span><button type="button" class="btn-ghost rated-undo" aria-describedby="${noteId}">Undo</button>`;
+    // The tapped button is gone: move focus to Undo, which also reads the confirmation out.
+    $(".rated-undo", el).focus({ preventScroll: true });
     $(".rated-undo", el).addEventListener("click", () => {
       state.profile = Object.assign(SommProfile.defaultProfile(), JSON.parse(snapshot));
       SommProfile.saveProfile(state.profile);
@@ -558,6 +570,7 @@ function bindRateButtons(el, wine, context) {
       SommDB.saveProfile(state.profile, state.settings);
       actions.innerHTML = RATE_BUTTONS_HTML;
       bindRateButtons(el, wine, context);
+      $(`.rate[data-r="${rating}"]`, el).focus({ preventScroll: true });
       toast("Rating undone");
     });
   }));
@@ -1021,7 +1034,7 @@ function srPickCard(pick, context) {
       ${pick.price_verdict ? `<div class="sr-price-row"><span class="sr-price ${priceClass}" title="AI estimate from training knowledge — not a live price lookup">Est.: ${esc(pick.price_verdict)}</span><span class="sr-price-caveat" title="AI estimate from training knowledge — not a live price lookup">not a live price check</span></div>` : ""}
       ${pick.market_price_note ? `<div class="sr-market-note" title="AI estimate from training knowledge — not a live price lookup">Est. — ${esc(pick.market_price_note)}</div>` : ""}
       ${pick.pairing ? `<div class="wc-pair">🍽 ${esc(pick.pairing)}</div>` : ""}
-      <a class="wc-buy" href="https://www.wine-searcher.com/find/${encodeURIComponent(pick.name)}" target="_blank" rel="noopener noreferrer">Find online →</a>
+      <a class="wc-buy" href="https://www.wine-searcher.com/find/${encodeURIComponent(pick.name)}" target="_blank" rel="noopener noreferrer" aria-label="Find online: ${esc(pick.name)}">Find online →</a>
       <div class="wc-actions">${RATE_BUTTONS_HTML}</div>
     </div>`;
 
@@ -1160,6 +1173,7 @@ function msgEl(m) {
     const im = document.createElement("img");
     im.src = m.dataUrl;
     im.className = "msg-photo";
+    im.alt = "Your photo";
     inner.appendChild(im);
   }
   if (m.text) {
@@ -1178,8 +1192,17 @@ function msgEl(m) {
     // Timed-out and unsent requests get a real retry affordance instead of a dead-end error bubble —
     // tapping it resends the exact request that failed (see retryVeraMessage).
     el.classList.add("msg-retry");
-    inner.title = "Tap to retry";
-    inner.addEventListener("click", () => retryVeraMessage(m));
+    // A real button for keyboard and screen readers; the whole bubble stays tappable.
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "retry-btn";
+    again.innerHTML = `<span aria-hidden="true">↻</span> Tap to retry`;
+    inner.appendChild(again);
+    inner.addEventListener("click", (e) => {
+      retryVeraMessage(m);
+      // Keyboard activation (detail 0) just removed the focused button: stay in the chat.
+      if (e.detail === 0 && !inner.isConnected) $("#chat-scroll").focus({ preventScroll: true });
+    });
   }
   if (m.cards && m.cards.length) {
     const cardWrap = document.createElement("div");
@@ -1323,6 +1346,9 @@ function scrollChat() {
 }
 
 // ============================== YOU (profile + settings) ==============================
+// The journal says the rating in words too: the coloured dot alone told some users nothing.
+const RATING_WORDS = { love: "Loved", ok: "Fine", no: "Not for me" };
+
 function renderYou() {
   const p = state.profile;
   const cur = SommAI.displayCurrency(state.settings.currency);
@@ -1337,7 +1363,7 @@ function renderYou() {
 
   const typeChips = SommProfile.TYPE_KEYS.map((t) => {
     const off = p.nos.includes(t);
-    return `<span class="type-chip ${off ? "off" : ""}" style="--w:${p.types[t]}">${SommProfile.TYPE_LABELS[t]} ${off ? "✕" : Math.round(p.types[t] * 100) + "%"}</span>`;
+    return `<span class="type-chip ${off ? "off" : ""}" style="--w:${p.types[t]}">${SommProfile.TYPE_LABELS[t]} ${off ? `<span aria-hidden="true">✕</span><span class="visually-hidden">excluded</span>` : Math.round(p.types[t] * 100) + "%"}</span>`;
   }).join("");
 
   const lovedGrapes = Object.entries(p.grapes).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -1346,7 +1372,7 @@ function renderYou() {
       <span class="j-dot ${h.rating}"></span>
       <div class="j-main">
         <div class="j-name">${esc(h.name)}</div>
-        <div class="j-meta">${esc([h.grape, h.region].filter(Boolean).join(" · "))}</div>
+        <div class="j-meta">${esc([RATING_WORDS[h.rating], h.grape, h.region].filter(Boolean).join(" · "))}</div>
       </div>
       <span class="j-date">${new Date(h.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
     </div>`).join("");
@@ -1407,9 +1433,9 @@ function renderYou() {
     <section class="panel">
       <h3>Something off?</h3>
       <p class="muted small">Beta bug, bad rec, missing feature — tell us and we'll see it.</p>
-      <button class="btn btn-outline" id="you-feedback-btn">Tell Vera →</button>
+      <button class="btn btn-outline" id="you-feedback-btn" aria-controls="you-feedback-form">Tell Vera →</button>
       <div id="you-feedback-form" hidden style="margin-top: 10px;">
-        <textarea id="you-feedback-text" class="input" rows="3" maxlength="2000" placeholder="What happened, or what would make this better?"></textarea>
+        <textarea id="you-feedback-text" class="input" aria-label="Your feedback" rows="3" maxlength="2000" placeholder="What happened, or what would make this better?"></textarea>
         <button class="btn btn-primary" id="you-feedback-send" style="margin-top: 8px;">Send feedback</button>
       </div>
     </section>
@@ -1449,12 +1475,16 @@ function renderYou() {
   // This tab is rebuilt on every visit, so an unsent note comes back from its draft.
   const fbText = $("#you-feedback-text");
   fbText.value = SommDB.getDraft("you");
-  $("#you-feedback-form").hidden = !fbText.value;
+  const showForm = (show) => {
+    $("#you-feedback-form").hidden = !show;
+    $("#you-feedback-btn").setAttribute("aria-expanded", String(show));
+  };
+  showForm(!!fbText.value);
   fbText.addEventListener("input", () => SommDB.setDraft("you", fbText.value));
   $("#you-feedback-btn").addEventListener("click", () => {
-    const form = $("#you-feedback-form");
-    form.hidden = !form.hidden;
-    if (!form.hidden) $("#you-feedback-text").focus();
+    const show = $("#you-feedback-form").hidden;
+    showForm(show);
+    if (show) $("#you-feedback-text").focus();
   });
   $("#you-feedback-send").addEventListener("click", async () => {
     const text = $("#you-feedback-text").value.trim();
@@ -1470,6 +1500,7 @@ function renderYou() {
       if (!SommDB.getDraft("you")) {
         $("#you-feedback-text").value = "";
         $("#you-feedback-form").hidden = true;
+        $("#you-feedback-btn").setAttribute("aria-expanded", "false");
       }
       toast("Thanks — got it ✓");
     } else {

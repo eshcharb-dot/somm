@@ -9,10 +9,11 @@ const http = require("http");
 // Minimal fake Upstash REST API: POST / with one command array, or POST /multi-exec with a list
 // of them, covering only the commands server.js sends. `failExpire` makes that many EXPIRE calls
 // return an error reply.
-function startFakeUpstash({ fail = false, errorReply = false, failExpire = 0 } = {}) {
+function startFakeUpstash({ fail = false, errorReply = false, failExpire = 0, failHash = false } = {}) {
   const counters = new Map();
   const lists = new Map();
   const ttls = new Map();
+  const hashes = new Map();
   const run = ([cmd, key, ...rest]) => {
     const list = lists.get(key) || [];
     if (cmd === "INCRBY") { counters.set(key, (counters.get(key) || 0) + Number(rest[0])); return { result: counters.get(key) }; }
@@ -21,6 +22,13 @@ function startFakeUpstash({ fail = false, errorReply = false, failExpire = 0 } =
       if (failExpire > 0) { failExpire--; return { error: "ERR expire failed" }; }
       ttls.set(key, Number(rest[0]));
       return { result: 1 };
+    }
+    if (cmd === "HINCRBY") {
+      if (failHash) return { error: "ERR hincrby failed" };
+      const hash = hashes.get(key) || {};
+      hash[rest[0]] = (hash[rest[0]] || 0) + Number(rest[1]);
+      hashes.set(key, hash);
+      return { result: hash[rest[0]] };
     }
     if (cmd === "LPUSH") { list.unshift(rest[0]); lists.set(key, list); return { result: list.length }; }
     if (cmd === "LTRIM") { lists.set(key, list.slice(Number(rest[0]), Number(rest[1]) + 1)); return { result: "OK" }; }
@@ -61,7 +69,7 @@ function startFakeUpstash({ fail = false, errorReply = false, failExpire = 0 } =
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
-      resolve({ server, url: `http://127.0.0.1:${port}`, counters, lists, ttls });
+      resolve({ server, url: `http://127.0.0.1:${port}`, counters, lists, ttls, hashes });
     });
   });
 }

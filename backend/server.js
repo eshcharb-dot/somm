@@ -136,6 +136,31 @@ async function checkDailyBudget(id, tokens, cap) {
   return { ok: total <= cap, reason: "exceeded" };
 }
 
+// What the AI calls actually used, totalled per UTC day and model, so real spend (and abuse) can be
+// read from the store (hash somm:usage:YYYY-MM-DD) or from the logs. Token counts only: no IP,
+// device or text. Best effort, because the reply is already paid for: it never throws.
+const USAGE_TTL_SECONDS = 90 * 86400;
+async function recordUsage(model, usage) {
+  const input = Number(usage?.input_tokens ?? usage?.prompt_tokens) || 0;
+  const output = Number(usage?.output_tokens ?? usage?.completion_tokens) || 0;
+  let totals = "";
+  if (HAS_DURABLE_STORE) {
+    const key = `somm:usage:${todayKeyUTC()}`;
+    try {
+      const [calls, dayIn, dayOut] = await upstashPost("/multi-exec", [
+        ["HINCRBY", key, `${model}:calls`, "1"],
+        ["HINCRBY", key, `${model}:in`, String(input)],
+        ["HINCRBY", key, `${model}:out`, String(output)],
+        ["EXPIRE", key, String(USAGE_TTL_SECONDS)],
+      ]);
+      totals = ` day_calls=${calls.result} day_in=${dayIn.result} day_out=${dayOut.result}`;
+    } catch (e) {
+      console.warn("usage record failed:", e.message);
+    }
+  }
+  console.log(`ai usage model=${model} in=${input} out=${output}${totals}`);
+}
+
 // Request limits. SOMM_TOKEN ships in the public frontend bundle, so every body field is
 // caller-controlled: without these, the daily budget (charged on maxTokens alone) can be
 // credited with a negative value, sidestepped with maxTokens:1, or made meaningless by a huge
@@ -223,7 +248,9 @@ app.post("/api/ai", async (req, res) => {
 
   try {
     let result;
+    let usedModel = model;
     if (provider === "groq" && GROQ_KEY) {
+      usedModel = "groq";
       result = await callGroq(messages, system, undefined, maxTokens); // Groq's own default model
     } else if (provider === "claude" && CLAUDE_KEY) {
       result = await callClaude(messages, system, model, maxTokens);
@@ -232,6 +259,7 @@ app.post("/api/ai", async (req, res) => {
     } else {
       return res.status(503).json({ error: "No AI provider configured on backend" });
     }
+    await recordUsage(usedModel, result.usage);
     res.json(result);
   } catch (err) {
     console.error("AI error:", err.message);

@@ -182,6 +182,8 @@ Then in frontend, `BACKEND_URL` is already `http://localhost:3000`.
 
 **High costs** →
 - Monitor API usage via console.anthropic.com
+- Daily totals for this app alone: Upstash console, hash `somm:usage:YYYY-MM-DD` (UTC; calls and
+  input/output tokens per model, kept 90 days). Each answered call also logs an `ai usage` line
 - Lower `DAILY_TOKEN_BUDGET` or the rate limit in `server.js`
 - Set a monthly spend limit on the API key in the Anthropic console
 

@@ -224,6 +224,18 @@ function imageForChat(img, mode) {
   return m ? { b64: m[2], mediaType: m[1], dataUrl: img.dataUrl, scanMode: mode } : null;
 }
 
+// What to tell the user when a picked file can't be turned into a photo: every case names a
+// next step. HEIC is only reported after decoding fails, since some browsers can open it.
+function photoErrorMessage(file) {
+  const type = file.type || "", name = file.name || "";
+  if (file.size === 0) return "That file is empty. If it's a cloud photo, download it first, or take a new one.";
+  if (/hei[cf]/i.test(type) || /.hei[cf]$/i.test(name)) {
+    return "Can't open HEIC photos here. Pick a screenshot of it, or a JPEG.";
+  }
+  if (type && !type.startsWith("image/")) return "That's not a photo. Take a new one, or pick a JPEG or PNG.";
+  return "Couldn't open that photo. Take a new one, or pick a JPEG or PNG.";
+}
+
 // Downscale + JPEG-encode an image File for the vision API. Returns {b64, mediaType}.
 function prepareImage(file, maxEdge) {
   maxEdge = maxEdge || 1568;
@@ -234,16 +246,21 @@ function prepareImage(file, maxEdge) {
       try {
         let { width: w, height: h } = img;
         const scale = Math.min(1, maxEdge / Math.max(w, h));
-        w = Math.round(w * scale); h = Math.round(h * scale);
+        // at least 1px: a very thin image would otherwise round to 0 and encode as nothing
+        w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale));
         const canvas = document.createElement("canvas");
         canvas.width = w; canvas.height = h;
-        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        const ctx = canvas.getContext("2d");
+        // JPEG has no transparency: without a white base, see-through areas turn black
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
         const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
         resolve({ b64: dataUrl.split(",")[1], mediaType: "image/jpeg", dataUrl });
-      } catch (e) { reject(e); }
+      } catch (e) { reject(new Error(photoErrorMessage(file))); }
       finally { URL.revokeObjectURL(url); }
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(photoErrorMessage(file))); };
     img.src = url;
   });
 }
@@ -423,4 +440,4 @@ function convertToEUR(amount, currency) {
 
 function getFxRates() { return _fxCache.rates; }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, convertFromEUR, convertToEUR, getFxRates };
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, imageForChat, prepareImage, photoErrorMessage, convertFromEUR, convertToEUR, getFxRates };

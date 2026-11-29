@@ -28,6 +28,7 @@ const EXPORT_NAME = {
   "data.js": "SOMM_DATA",
   "profile.js": "SommProfile",
   "ai.js": "SommAI",
+  "db.js": "SommDB",
 };
 
 // Runs one or more files (relative to src/js/) in a single shared sandbox context — later

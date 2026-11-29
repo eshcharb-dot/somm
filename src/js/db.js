@@ -18,11 +18,14 @@ async function _api(method, path, body) {
   return res;
 }
 
+// The backend stores ratings as integers 1-5; the app's buttons say love / ok / no.
+const RATING_SCORE = { love: 5, ok: 3, no: 1 };
+
 async function saveRating(wine, rating, context) {
   try {
     await _api("POST", "/api/rating", {
       wine: { name: wine.name, type: wine.type, region: wine.region, grape: wine.grape, price: wine.price },
-      rating, context: context || "vera",
+      rating: RATING_SCORE[rating], context: context || "vera",
     });
   } catch (e) { console.warn("db.saveRating:", e.message); }
 }

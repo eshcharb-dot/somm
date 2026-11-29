@@ -188,3 +188,17 @@ test("callAI gives photo requests 90s", async () => {
   const content = [image, { type: "text", text: "Analyze this bottle for me." }];
   assert.equal(await abortDelayFor([{ role: "user", content }]), 90_000);
 });
+
+// ---------- imageForChat: the photo that follows a scan into chat ----------
+
+test("imageForChat passes a fresh scan photo through untouched", () => {
+  const img = { b64: "AAA", mediaType: "image/jpeg", dataUrl: "data:image/jpeg;base64,AAA", scanMode: "shelf" };
+  assert.equal(SommAI.imageForChat(img, "shelf"), img);
+});
+
+test("imageForChat rebuilds a recent scan's photo from its dataUrl, or sends none", () => {
+  const out = SommAI.imageForChat({ dataUrl: "data:image/jpeg;base64,QUJD" }, "list");
+  assert.deepEqual(JSON.parse(JSON.stringify(out)),
+    { b64: "QUJD", mediaType: "image/jpeg", dataUrl: "data:image/jpeg;base64,QUJD", scanMode: "list" });
+  assert.equal(SommAI.imageForChat({ dataUrl: "" }, "list"), null);
+});

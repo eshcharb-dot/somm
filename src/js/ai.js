@@ -191,6 +191,30 @@ function parseWineCards(text) {
   return { prose, cards };
 }
 
+// The recent chat as the model should see it. Vera's earlier cards go back in the same <wine>
+// form she wrote them, so "tell me about the second one" has something to refer to, and the
+// app's own "⚠️ ..." error bubbles (assistant turns with no cards array) are left out.
+// `image` (with its scan-mode note) is attached to the newest turn when that turn is the user's.
+function historyForModel(chat, image, imageNote) {
+  const recent = chat
+    .filter((m) => !(m.role === "assistant" && !m.cards && String(m.text).startsWith("⚠️ ")))
+    .slice(-12);
+  return recent.map((m, i) => {
+    if (image && m.role === "user" && i === recent.length - 1) {
+      return {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.b64 } },
+          { type: "text", text: [imageNote, m.text].join("\n\n") },
+        ],
+      };
+    }
+    const text = (m.dataUrl ? "[photo sent earlier] " : "") + (m.text || "");
+    const cards = (m.cards || []).map((c) => `<wine>${JSON.stringify(c)}</wine>`);
+    return { role: m.role, content: [text, ...cards].filter(Boolean).join("\n") || "…" };
+  });
+}
+
 // Downscale + JPEG-encode an image File for the vision API. Returns {b64, mediaType}.
 function prepareImage(file, maxEdge) {
   maxEdge = maxEdge || 1568;
@@ -390,4 +414,4 @@ function convertToEUR(amount, currency) {
 
 function getFxRates() { return _fxCache.rates; }
 
-const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, prepareImage, convertFromEUR, convertToEUR, getFxRates };
+const SommAI = { BACKEND_URL, initFxRates, buildSystemPrompt, buildScanSystemPrompt, parseScanResult, callAI, parseWineCards, historyForModel, prepareImage, convertFromEUR, convertToEUR, getFxRates };

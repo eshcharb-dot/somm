@@ -8,6 +8,51 @@ const { loadFiles } = require("./loadModule");
 // parsers under test (parseWineCards, parseScanResult) touch nothing else browser-specific.
 const { SommAI } = loadFiles(["data.js", "profile.js", "ai.js"]);
 
+// ---------- historyForModel: what earlier chat turns look like to the model ----------
+
+// Results come from the vm sandbox's realm; round-trip so deepStrictEqual compares plain data.
+const history = (...args) => JSON.parse(JSON.stringify(SommAI.historyForModel(...args)));
+
+test("historyForModel sends earlier cards back in parseable <wine> form, in order", () => {
+  const cards = [{ name: "Wine A", type: "red", match: 80 }, { name: "Wine B", type: "white" }];
+  const out = history([
+    { role: "user", text: "red for tonight?" },
+    { role: "assistant", text: "Two options:", cards },
+    { role: "user", text: "tell me about the second one" },
+  ]);
+  assert.match(out[1].content, /^Two options:\s<wine>/);
+  assert.deepEqual(JSON.parse(JSON.stringify(SommAI.parseWineCards(out[1].content).cards)), cards);
+  assert.deepEqual(out[2], { role: "user", content: "tell me about the second one" });
+});
+
+test("historyForModel leaves out error bubbles but keeps real replies", () => {
+  const out = history([
+    { role: "user", text: "one" },
+    { role: "assistant", text: "⚠️ Vera took too long — tap to try again." },
+    { role: "user", text: "two" },
+    { role: "assistant", text: "⚠️ Watch the markup on that list.", cards: [] },
+    { role: "user", text: "three" },
+  ]);
+  assert.deepEqual(out.map((m) => m.content), ["one", "two", "⚠️ Watch the markup on that list.", "three"]);
+});
+
+test("historyForModel keeps the newest 12 turns after dropping errors", () => {
+  const chat = Array.from({ length: 14 }, (_, i) => ({ role: "user", text: "q" + i }));
+  chat.push({ role: "assistant", text: "⚠️ nope" });
+  const out = history(chat);
+  assert.equal(out.length, 12);
+  assert.equal(out[0].content, "q2");
+});
+
+test("historyForModel attaches the image to the newest user turn only", () => {
+  const out = history(
+    [{ role: "user", text: "old", dataUrl: "data:x" }, { role: "user", text: "new", dataUrl: "data:y" }],
+    { mediaType: "image/jpeg", b64: "AAA" }, "[note]");
+  assert.equal(out[0].content, "[photo sent earlier] old");
+  assert.equal(out[1].content[0].source.data, "AAA");
+  assert.match(out[1].content[1].text, /^\[note\]\s{2}new$/);
+});
+
 // ---------- parseWineCards: <wine>{...}</wine> tags embedded in chat prose ----------
 
 test("parseWineCards extracts a single well-formed card and strips it from prose", () => {

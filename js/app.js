@@ -497,7 +497,8 @@ function scalesHtml(attrs) {
   }).join("")}</div>`;
 }
 
-function wineCardEl(card, context) {
+// `memo` ({get, set}) remembers a card's rating for cards that get rebuilt — see msgEl.
+function wineCardEl(card, context, memo) {
   const el = document.createElement("div");
   el.className = "wine-card";
   const conf = SommProfile.confidencePct(state.profile);
@@ -530,7 +531,7 @@ function wineCardEl(card, context) {
   bindRateButtons(el, {
     name: card.name, region: card.region, grape: card.grape, type: card.type,
     attrs: card.attrs, price: card.price,
-  }, context);
+  }, context, memo);
   return el;
 }
 
@@ -541,39 +542,66 @@ const RATE_BUTTONS_HTML = `
 
 // Shared by wineCardEl and srPickCard. Rating trains the profile IMMEDIATELY
 // (learnFromRating), so a mis-tap — or rating a wine the vision scan misidentified — would
-// otherwise permanently teach Vera the wrong palate. Undo restores a pre-rating snapshot and
-// re-arms the buttons. Server-side: undo withdraws a rating that is still waiting to be sent;
-// one already sent stays there.
+// otherwise permanently teach Vera the wrong palate. Undo rolls the learned taste back and
+// re-arms the buttons. Only the newest rating can be undone: rolling back an older one would
+// also throw away everything rated since. Undo is not kept across reloads. Server-side: undo
+// withdraws a rating that is still waiting to be sent; one already sent stays there.
 let ratedSeq = 0; // unique ids tying each Undo button to its confirmation text
-function bindRateButtons(el, wine, context) {
+let lastRating = null; // { ts, before, queuedId }
+// What learnFromRating changes. Name, budget etc. may have been edited since: leave them.
+const LEARNED_KEYS = ["dims", "types", "grapes", "regions", "ratingCount", "history"];
+// A rating's ts is also its history entry's, so a retaken quiz forgets it.
+const canUndo = (ts) => !!lastRating && lastRating.ts === ts &&
+  !!state.profile.history[0] && state.profile.history[0].ts === ts;
+
+function bindRateButtons(el, wine, context, memo) {
   // Every card has the same three buttons, so the group says which wine they rate.
   const group = $(".wc-actions", el);
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", "Rate " + (wine.name || "this wine"));
+  const saved = memo && memo.get();
+  if (saved && state.profile.history.some((h) => h.ts === saved.ts)) {
+    return showRated(el, wine, context, saved, memo);
+  }
   $$(".rate", el).forEach((btn) => btn.addEventListener("click", () => {
     const rating = btn.dataset.r;
-    const snapshot = JSON.stringify(state.profile);
+    const before = JSON.stringify(state.profile);
     SommProfile.learnFromRating(state.profile, wine, rating, context);
     const queuedId = SommDB.saveRating(wine, rating, context);
     SommDB.saveProfile(state.profile, state.settings);
-    const actions = $(".wc-actions", el);
-    const noteId = "rated-" + (++ratedSeq);
-    actions.innerHTML = `<span class="rated" id="${noteId}">${
-      rating === "love" ? "Noted — more like this ♥" : rating === "ok" ? "Noted." : "Got it — steering away."
-    } <em>(profile ${SommProfile.confidencePct(state.profile)}%)</em></span><button type="button" class="btn-ghost rated-undo" aria-describedby="${noteId}">Undo</button>`;
+    const done = { rating, ts: state.profile.history[0].ts };
+    lastRating = { ts: done.ts, before, queuedId };
+    if (memo) memo.set(done);
+    $$(".rated-undo").forEach((b) => b.remove());
+    showRated(el, wine, context, done, memo);
     // The tapped button is gone: move focus to Undo, which also reads the confirmation out.
     $(".rated-undo", el).focus({ preventScroll: true });
-    $(".rated-undo", el).addEventListener("click", () => {
-      state.profile = Object.assign(SommProfile.defaultProfile(), JSON.parse(snapshot));
-      SommProfile.saveProfile(state.profile);
-      SommDB.cancelRating(queuedId);
-      SommDB.saveProfile(state.profile, state.settings);
-      actions.innerHTML = RATE_BUTTONS_HTML;
-      bindRateButtons(el, wine, context);
-      $(`.rate[data-r="${rating}"]`, el).focus({ preventScroll: true });
-      toast("Rating undone");
-    });
   }));
+}
+
+function showRated(el, wine, context, { rating, ts }, memo) {
+  const actions = $(".wc-actions", el);
+  const noteId = "rated-" + (++ratedSeq);
+  actions.innerHTML = `<span class="rated" id="${noteId}">${
+    rating === "love" ? "Noted — more like this ♥" : rating === "ok" ? "Noted." : "Got it — steering away."
+  } <em>(profile ${SommProfile.confidencePct(state.profile)}%)</em></span>${
+    canUndo(ts) ? `<button type="button" class="btn-ghost rated-undo" aria-describedby="${noteId}">Undo</button>` : ""
+  }`;
+  const undo = $(".rated-undo", actions);
+  if (undo) undo.addEventListener("click", () => {
+    if (!canUndo(ts)) { undo.remove(); return toast("That rating can't be undone any more"); }
+    const before = JSON.parse(lastRating.before);
+    LEARNED_KEYS.forEach((k) => { state.profile[k] = before[k]; });
+    SommProfile.saveProfile(state.profile);
+    SommDB.cancelRating(lastRating.queuedId);
+    SommDB.saveProfile(state.profile, state.settings);
+    lastRating = null;
+    if (memo) memo.set(null);
+    actions.innerHTML = RATE_BUTTONS_HTML;
+    bindRateButtons(el, wine, context, memo);
+    $(`.rate[data-r="${rating}"]`, el).focus({ preventScroll: true });
+    toast("Rating undone");
+  });
 }
 
 // ============================== TONIGHT ==============================
@@ -1207,7 +1235,11 @@ function msgEl(m) {
   if (m.cards && m.cards.length) {
     const cardWrap = document.createElement("div");
     cardWrap.className = "msg-cards";
-    m.cards.forEach((c) => cardWrap.appendChild(wineCardEl(c, "vera/" + state.chatMode)));
+    // Kept on the message, not the card: cards are sent back to the model as they are.
+    m.cards.forEach((c, i) => cardWrap.appendChild(wineCardEl(c, "vera/" + state.chatMode, {
+      get: () => m.rated && m.rated[i],
+      set: (done) => { m.rated = { ...m.rated, [i]: done }; saveChat(); },
+    })));
     el.appendChild(cardWrap);
   }
   return el;

@@ -501,6 +501,18 @@ select.input { appearance: none; }
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ---------- new version bar: at the top, clear of the nav and chat input; under overlays ---------- */
+#update-bar {
+  position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 10px);
+  max-width: 420px; margin: 0 auto; z-index: 70;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  background: var(--card); border: 1px solid var(--hair-strong);
+  padding: 8px 8px 8px 14px; font-size: .9rem; font-weight: 500;
+}
+#update-bar[hidden] { display: none; }
+#update-bar span { flex: 1 1 8em; }
+#update-bar button { min-height: 44px; }
+
 /* User card shown in You tab when logged in */
 .user-card {
   background: var(--card);

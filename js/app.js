@@ -98,7 +98,43 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   bindGlobal();
   bindBackButton();
+  bindAppUpdates();
 });
+
+// ============================== APP UPDATES ==============================
+// The service worker serves the page from its cache, so the first open after a deploy runs the
+// old version even once the new worker has taken over. Reload if the user hasn't done anything
+// yet; otherwise offer a button, so typed text or a pending reply is never thrown away.
+const AUTO_RELOAD_KEY = "somm.autoReloadAt";
+
+function bindAppUpdates() {
+  if (!("serviceWorker" in navigator)) return;
+  const sw = navigator.serviceWorker;
+  let controlled = !!sw.controller;
+  let touched = false;
+  ["pointerdown", "keydown", "input"].forEach((type) =>
+    window.addEventListener(type, () => { touched = true; }, { capture: true, passive: true }));
+
+  sw.addEventListener("controllerchange", async () => {
+    // On a first visit the worker claims a page that is already current.
+    if (!controlled) { controlled = true; return; }
+    await SommDB.flushRatings(); // don't cut off a send halfway, which would repeat it
+    // At most one automatic reload a minute, in case the server flips between two versions.
+    const recent = Date.now() - Number(sessionStorage.getItem(AUTO_RELOAD_KEY)) < 60000;
+    if (touched || recent) { $("#update-bar").hidden = false; return; }
+    sessionStorage.setItem(AUTO_RELOAD_KEY, String(Date.now()));
+    location.reload();
+  });
+  $("#update-now").addEventListener("click", () => { if (!veraIsBusy()) location.reload(); });
+  $("#update-later").addEventListener("click", () => { $("#update-bar").hidden = true; });
+
+  sw.register("/somm/sw.js").then((reg) => {
+    // An installed app can stay open for days: look for a new version whenever it comes back.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reg.update().catch(() => {});
+    });
+  }).catch((e) => console.warn("service worker:", e.message));
+}
 
 // ============================== ANDROID BACK BUTTON ==============================
 // switchTab()/showScanResultScreen() toggle plain hidden flags with no History

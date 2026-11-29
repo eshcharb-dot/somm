@@ -13,8 +13,11 @@ _Set by the Conductor 2026-11-27 07:00._
 ## Next Steps
 - [x] (2026-11-29) Backend `npm audit fix`: proxy-addr 2.0.8, body-parser 2.4.0, qs 6.17.1 (lockfile only); 0 vulnerabilities, tests 38/38, CI green, Vercel deploy 058621b success, live smoke 4/4.
 - [x] (2026-11-29) Length caps on text fields (chat, feedback, dialog 2000; tonight dish 200): tests 27/27, 50k-char paste capped in headless browser, pushed 690b4c5, deploy + CI green, live index.html/app.js match source.
-- [ ] Remove the push trigger from deploy-backend.yml (fails on every push; Vercel Git integration already deploys prod; Q-PR002-005 = b), and fix the stale README lines about it and about Groq-by-default / bring-your-own-key.
-- [ ] /api/ai 500s return the raw provider error text; send a generic message and keep detail in logs.
+- [x] (2026-11-29) deploy-backend.yml is now manual-only (no new failed run on push); README + DEPLOYMENT.md match the real deploy path (Vercel Git integration, KV_* vars, Claude via proxy, no own key). 2602d84.
+- [x] (2026-11-29) /api/ai 500s now return a generic message, detail only in logs: backend tests 39/39 + frontend 27/27, CI green, de4966e live, smoke 4/4, invalid-role request returns the generic text.
+- [ ] Check photo-scan latency against the client's 30s abort (Opus, maxTokens 3500, ai.js callAI): time 1-2 real scans (small spend); if near the limit, give scans a longer timeout, test, push.
+- [ ] Backend error logging still posts to the dead Supabase `error_reports` table (logBackendError) and keeps unused verifySupabaseUser: log to console only, drop the dead paths and their tests, and fix the Supabase/Groq leftovers in DEPLOYMENT.md and workflow comments.
+- [ ] Health check Mon 11-30 or later (Scheduled Health Check runs, Pages 200), only if PR-002 stays active.
 - [x] (2026-11-29) Closed AI budget bypasses on prod: negative maxTokens credited the budget, maxTokens:1 was near-free, any model and ~10MB prompts accepted. Now: output clamp, 1500 min charge, model allowlist, 40k-char / 2-image input caps (owner daily budgets unchanged). Tests 38/38 + 27/27, CI green, live 4479c20 verified, smoke 4/4. Note: every push to main auto-deploys the backend (Vercel Git integration).
 - [x] (2026-11-18) Scheduled Health Check: 10/10 runs green since re-enable (last 2026-11-18 03:24Z); Pages 200.
 - [x] (2026-11-17) docs/ANDROID-RETEST.md written: link + 5 changes + before/after paths + 3-line reply template. Conductor to relay to owner.
@@ -75,6 +78,7 @@ _Set by the Conductor 2026-11-27 07:00._
 - [ ] Q-PR002-009 (normal): Somm AI has no spend cap across all users and the app token is public (worst case after today's fix is roughly $15/day per IP at Opus list price). Options: (a) you set a monthly spend limit on the Anthropic key in the console and glance at past usage for abuse, (b) I add a global daily request cap in code (e.g. 500/day), (c) both. Recommend (c); reply a, b or c.
 
 ## Run Log
+- 2026-11-29 12:20 — Deploy Backend workflow made manual-only, deploy docs fixed, /api/ai 500s no longer leak provider errors; tests 39/39 + 27/27, de4966e live, smoke 4/4.
 - 2026-11-29 12:18 — Capped chat/tonight/feedback text field lengths; tests 27/27, browser paste check, deployed 690b4c5 and verified live.
 - 2026-11-29 12:14 — Backend npm audit fix (0 vulnerabilities, lockfile only), tests 38/38, CI green, deploy 058621b live, smoke 4/4, Pages 200.
 - 2026-11-29 12:08 — Fixed and deployed AI budget bypasses (maxTokens, model, input size); tests green, live verified. One verification request hit the old deployment during rollover and billed ~80k Opus input tokens (about $0.40). Added Q-PR002-009.
@@ -84,4 +88,3 @@ _Set by the Conductor 2026-11-27 07:00._
 - 2026-11-22 15:05 — Health check: 7 runs since 11-20 11:02Z all success (latest 11-22 10:52Z), Pages 200; waiting on owner Android re-test.
 - 2026-11-20 15:31 — Health check: 8 runs since 11-18 03:24Z, all success (latest 11-20 11:02Z; GitHub schedule is sparse, fewer than hourly), Pages 200; waiting on owner Android re-test.
 - 2026-11-18 07:05 — Health check green (10/10 since 11-15, last 24h all success), Pages 200; waiting on owner Android re-test.
-- 2026-11-17 09:05 — Wrote docs/ANDROID-RETEST.md (link, 5 changes with screenshot paths, reply template); Pages 200; waiting on owner re-test.

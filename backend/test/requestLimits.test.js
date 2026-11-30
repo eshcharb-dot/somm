@@ -206,3 +206,18 @@ test("an Authorization header does not give a caller a second daily budget", () 
   const withBearer = await post({ messages: hello }, { authorization: "Bearer anything" });
   assert.equal(withBearer.status, 429);
 }));
+
+test("only the fields the app sends are forwarded (cache_control would raise the input price)", () => withServer(async ({ post }) => {
+  const cache_control = { type: "ephemeral", ttl: "1h" };
+  await post({ messages: [
+    { role: "user", cache_control, content: [
+      { ...image, cache_control, source: { ...image.source, cache_control } },
+      { type: "text", text: "what is this?", cache_control },
+    ] },
+    { role: "assistant", content: "a red", cache_control },
+  ] });
+  assert.deepEqual(forwarded[0].messages, [
+    { role: "user", content: [image, { type: "text", text: "what is this?" }] },
+    { role: "assistant", content: "a red" },
+  ]);
+}));

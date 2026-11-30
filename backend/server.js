@@ -197,6 +197,17 @@ function checkAIInput(messages, system) {
   return null;
 }
 
+// Copies only the fields the app sends (call after checkAIInput). Anything else on a message or
+// block is dropped: `cache_control`, for one, makes the input tokens cost up to twice as much.
+function knownFields(messages) {
+  return messages.map(({ role, content }) => ({
+    role,
+    content: typeof content === "string" ? content : content.map((b) => b.type === "text"
+      ? { type: "text", text: b.text }
+      : { type: "image", source: { type: "base64", media_type: b.source.media_type, data: b.source.data } }),
+  }));
+}
+
 // POST /api/ai — main AI endpoint
 // Body: { provider: "claude" | "groq", messages, system, model, maxTokens }
 app.post("/api/ai", async (req, res) => {
@@ -252,13 +263,14 @@ app.post("/api/ai", async (req, res) => {
   try {
     let result;
     let usedModel = model;
+    const forwarded = knownFields(messages);
     if (provider === "groq" && GROQ_KEY) {
       usedModel = "groq";
-      result = await callGroq(messages, system, undefined, maxTokens); // Groq's own default model
+      result = await callGroq(forwarded, system, undefined, maxTokens); // Groq's own default model
     } else if (provider === "claude" && CLAUDE_KEY) {
-      result = await callClaude(messages, system, model, maxTokens);
+      result = await callClaude(forwarded, system, model, maxTokens);
     } else if (CLAUDE_KEY) {
-      result = await callClaude(messages, system, model, maxTokens);
+      result = await callClaude(forwarded, system, model, maxTokens);
     } else {
       return res.status(503).json({ error: "No AI provider configured on backend" });
     }

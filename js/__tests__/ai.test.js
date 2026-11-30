@@ -397,3 +397,53 @@ test("parseWineCards cleans wrong-typed card fields and drops cards without a us
     { name: "Odd", match: 100 },
   ]);
 });
+
+// ---------- callAI: staying under the backend's text limit ----------
+
+const SERVER_JS = require("node:fs").readFileSync(
+  require("node:path").join(__dirname, "../../../backend/server.js"), "utf8");
+const BACKEND_TEXT_LIMIT = Number(/const MAX_TEXT_CHARS = ([\d_]+);/.exec(SERVER_JS)[1].replaceAll("_", ""));
+
+// Runs callAI against a stubbed fetch and returns the request body it sent.
+async function sentBody(request) {
+  let body;
+  const sandboxed = loadFiles(["data.js", "profile.js", "ai.js"], {
+    fetch: async (_url, opts) => {
+      body = JSON.parse(opts.body);
+      return { ok: true, json: async () => ({ text: "ok" }) };
+    },
+  });
+  await sandboxed.SommAI.callAI(request);
+  return body;
+}
+
+// 12 turns ending on the user's, each `size` characters and tagged with its position.
+const longChat = (size) => Array.from({ length: 12 }, (_, i) => ({
+  role: i % 2 ? "user" : "assistant", content: String(i).padEnd(size, "."),
+}));
+const turnNumbers = (messages) => messages.map((m) => parseInt(m.content, 10));
+
+test("callAI sends a chat that fits the text limit unchanged", async () => {
+  const messages = longChat(3000);
+  const body = await sentBody({ messages, system: "s".repeat(BACKEND_TEXT_LIMIT - 36_000) });
+  assert.deepEqual(body.messages, messages);
+});
+
+test("callAI drops only as many of the oldest turns as the text limit requires", async () => {
+  const system = "s".repeat(5000);
+  const body = await sentBody({ messages: longChat(4000), system });
+  assert.deepEqual(turnNumbers(body.messages), [4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(body.system, system);
+  const chars = body.system.length + body.messages.reduce((n, m) => n + m.content.length, 0);
+  assert.ok(chars <= BACKEND_TEXT_LIMIT);
+});
+
+test("callAI counts the text beside a photo and always sends the newest turn", async () => {
+  const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "x".repeat(90_000) } };
+  const newest = { role: "user", content: [image, { type: "text", text: "t".repeat(30_000) }] };
+  const older = { role: "assistant", content: "o".repeat(20_000) };
+  const body = await sentBody({ messages: [older, newest], system: "s".repeat(1000) });
+  assert.deepEqual(body.messages, [newest]);
+  const alone = await sentBody({ messages: [newest], system: "s".repeat(20_000) });
+  assert.deepEqual(alone.messages, [newest]);
+});

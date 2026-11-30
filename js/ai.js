@@ -153,6 +153,25 @@ function retryable(message) {
   return Object.assign(new Error(message), { retryable: true });
 }
 
+// The backend refuses requests with more text than this (MAX_TEXT_CHARS in backend/server.js).
+const MAX_TEXT_CHARS = 40_000;
+
+function textLength(content) {
+  if (typeof content === "string") return content.length;
+  return (content || []).reduce((n, b) => n + (b.type === "text" ? b.text.length : 0), 0);
+}
+
+// A long chat can outgrow that limit, and every later message would then be refused: leave out
+// the oldest turns until the rest fits beside the system prompt. The newest turn always goes.
+function fitToTextLimit(messages, system) {
+  let total = (system || "").length + messages.reduce((n, m) => n + textLength(m.content), 0);
+  let from = 0;
+  while (total > MAX_TEXT_CHARS && from < messages.length - 1) {
+    total -= textLength(messages[from++].content);
+  }
+  return messages.slice(from);
+}
+
 // Call backend AI proxy (no client-side keys needed).
 async function callAI({ messages, system, provider, model, maxTokens }) {
   const controller = new AbortController();
@@ -169,7 +188,7 @@ async function callAI({ messages, system, provider, model, maxTokens }) {
       headers,
       body: JSON.stringify({
         provider: provider || "claude",
-        messages,
+        messages: fitToTextLimit(messages || [], system),
         system,
         model,
         maxTokens: maxTokens || 1500,

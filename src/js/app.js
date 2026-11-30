@@ -16,7 +16,7 @@ const state = {
   pendingImage: null,        // {b64, mediaType, dataUrl, scanMode}
   busy: false,
   typingEl: null,            // the typing-dots bubble while a reply is pending, so re-renders keep it
-  chatChangedElsewhere: false, // another open copy saved the chat while this one awaited a reply
+  pendingQuestion: null,     // the question awaiting a reply; a new one may not be saved yet
   scanAbortToken: 0,         // bumped whenever the user backs out of an in-flight scan (see
                               // runScanAnalysis/closeScanResultScreen) so a late-arriving
                               // result doesn't reopen a screen the user already left.
@@ -143,9 +143,11 @@ function bindOtherCopies() {
     } else if (e.key === SETTINGS_KEY) {
       state.settings = SommProfile.loadSettings();
     } else if (e.key === CHAT_KEY) {
-      // A pending reply belongs to the chat in memory: it is merged in when it lands.
-      if (state.busy) { state.chatChangedElsewhere = true; return; }
       loadChat();
+      // Keep a question still waiting for its reply, unless the other copy's save already has it.
+      // Merging now means a save made here before the reply lands doesn't undo the other copy's.
+      const q = state.pendingQuestion;
+      if (q && !state.chat.some((m) => m.id === q.id)) state.chat.push(q);
     } else if (e.key !== LAST_SCANS_KEY) {
       return;
     }
@@ -1330,7 +1332,8 @@ function retryVeraMessage(failedMsg) {
 
 async function sendToVera(text, image) {
   if (state.busy) return;
-  const userMsg = { role: "user", text, dataUrl: image ? image.dataUrl : null };
+  // the id lets a chat reloaded from another copy's save be checked for this question
+  const userMsg = { id: Date.now() + Math.random(), role: "user", text, dataUrl: image ? image.dataUrl : null };
   state.chat.push(userMsg);
   SommDB.saveMessage("user", text, state.chatMode);
   renderChat();
@@ -1346,7 +1349,8 @@ async function requestVeraReply(text, image, upTo) {
   // message came from a starter chip or scan handoff where they never touched the keyboard.
   const inputWasFocused = document.activeElement === $("#chat-input");
   const mode = state.chatMode; // the user may switch chips before the reply lands
-  const newQuestion = upTo === undefined ? state.chat[state.chat.length - 1] : null; // not saved yet
+  const asked = state.chat[(upTo === undefined ? state.chat.length : upTo) - 1];
+  state.pendingQuestion = asked && asked.id ? asked : null;
   const typing = document.createElement("div");
   typing.className = "msg assistant typing";
   typing.innerHTML = `<div class="vera-avatar sm">V</div><div class="bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>`;
@@ -1414,14 +1418,11 @@ async function requestVeraReply(text, image, upTo) {
     if (inputWasFocused) $("#chat-input").focus();
     state.busy = false;
     state.typingEl = null;
-    if (state.chatChangedElsewhere) {
-      // Add this exchange to the chat as the other copy left it.
-      const reply = state.chat[state.chat.length - 1];
-      loadChat();
-      if (newQuestion) state.chat.push(newQuestion);
-      state.chat.push(reply);
-      state.chatChangedElsewhere = false;
-    }
+    // If another copy's turns landed in between, put the question back next to its reply.
+    const q = state.pendingQuestion;
+    const at = q ? state.chat.findIndex((m) => m.id === q.id) : -1;
+    if (at !== -1) state.chat.splice(-1, 0, ...state.chat.splice(at, 1));
+    state.pendingQuestion = null;
     saveChat();
     renderChat();
     scrollChat();

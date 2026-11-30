@@ -121,6 +121,18 @@ test("the app's largest real requests still pass: scan with photo, 12-turn chat"
   assert.equal(chat.status, 200);
 }));
 
+// Some characters cost more tokens than others, so the text is also capped in UTF-8 bytes.
+test("text heavy in 3-byte characters is capped by bytes; two-byte scripts and emoji are not cut", () => withServer(async ({ post, charged }) => {
+  const ask = (content, system) => post({ messages: [{ role: "user", content }], system });
+  const cjk = "酒"; // 3 bytes, 1 character
+  assert.equal((await ask(cjk.repeat(26_667))).status, 400); // 80,001 bytes
+  assert.equal((await ask([{ type: "text", text: cjk.repeat(20_000) }], cjk.repeat(7000))).status, 400);
+  assert.equal(charged(), 0);
+  assert.equal((await ask(cjk.repeat(26_666))).status, 200);
+  assert.equal((await ask("י".repeat(40_000))).status, 200); // Hebrew, 80,000 bytes
+  assert.equal((await ask("🍷".repeat(20_000))).status, 200); // emoji, 80,000 bytes
+}));
+
 test("every model the frontend and smoke test ask for is on the allowlist", () => {
   const { ALLOWED_MODELS } = require("../server");
   const root = path.join(__dirname, "..", "..");

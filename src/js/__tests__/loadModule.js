@@ -48,6 +48,7 @@ function loadFiles(relPaths, extraGlobals) {
     window: { location: { hostname: "test" } },
     fetch: () => Promise.reject(new Error("fetch() not stubbed in this test")),
     AbortController,
+    TextEncoder,
     setTimeout,
     clearTimeout,
     ...(extraGlobals || {}),

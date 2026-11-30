@@ -174,25 +174,31 @@ const MAX_OUTPUT_TOKENS = 4096;
 const MIN_BUDGET_CHARGE = 1500; // the app never asks for less
 const MAX_MESSAGES = 20; // the app sends at most 12
 const MAX_TEXT_CHARS = 40_000; // system prompt + all message text
+// The same text in UTF-8 bytes: CJK and many symbols take 3 per character and can cost more input
+// tokens. 40k Latin or Hebrew letters still fit.
+const MAX_TEXT_BYTES = 80_000;
 const MAX_IMAGES = 2; // the app sends at most 1
 
 // Returns an error string for a request the app would never send, otherwise null.
 function checkAIInput(messages, system) {
   if (!messages.length || messages.length > MAX_MESSAGES) return "Invalid number of messages";
   if (system != null && typeof system !== "string") return "'system' must be a string";
-  let chars = (system || "").length;
+  const texts = [system || ""];
   let images = 0;
   for (const m of messages) {
     const content = m && m.content;
-    if (typeof content === "string") { chars += content.length; continue; }
+    if (typeof content === "string") { texts.push(content); continue; }
     if (!Array.isArray(content)) return "Invalid message content";
     for (const block of content) {
-      if (block && block.type === "text" && typeof block.text === "string") chars += block.text.length;
+      if (block && block.type === "text" && typeof block.text === "string") texts.push(block.text);
       else if (block && block.type === "image" && block.source && block.source.type === "base64") images++;
       else return "Unsupported content block";
     }
   }
-  if (chars > MAX_TEXT_CHARS) return "That message is too long — try a shorter one.";
+  const total = (size) => texts.reduce((n, t) => n + size(t), 0);
+  if (total((t) => t.length) > MAX_TEXT_CHARS || total((t) => Buffer.byteLength(t)) > MAX_TEXT_BYTES) {
+    return "That message is too long — try a shorter one.";
+  }
   if (images > MAX_IMAGES) return "Too many photos in one request";
   return null;
 }

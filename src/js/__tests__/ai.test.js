@@ -438,6 +438,17 @@ test("callAI drops only as many of the oldest turns as the text limit requires",
   assert.ok(chars <= BACKEND_TEXT_LIMIT);
 });
 
+test("callAI also keeps a chat of 3-byte characters under the backend's byte limit", async () => {
+  const limit = Number(/const MAX_TEXT_BYTES = ([\d_]+);/.exec(SERVER_JS)[1].replaceAll("_", ""));
+  const system = "s".repeat(5000);
+  const messages = longChat(3000).map((m) => ({ ...m, content: m.content.replaceAll(".", "酒") }));
+  const body = await sentBody({ messages, system });
+  const bytes = (s) => Buffer.byteLength(s);
+  const sent = bytes(body.system) + body.messages.reduce((n, m) => n + bytes(m.content), 0);
+  assert.ok(sent <= limit);
+  assert.deepEqual(turnNumbers(body.messages), [4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
 test("callAI counts the text beside a photo and always sends the newest turn", async () => {
   const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "x".repeat(90_000) } };
   const newest = { role: "user", content: [image, { type: "text", text: "t".repeat(30_000) }] };

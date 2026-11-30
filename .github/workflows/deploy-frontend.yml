@@ -40,6 +40,13 @@ jobs:
         run: |
           grep -q '__BUILD_ID__' src/sw.js || { echo "::error::src/sw.js is missing the __BUILD_ID__ placeholder — cache versioning would silently stop working"; exit 1; }
           sed -i "s/__BUILD_ID__/${GITHUB_SHA}/" src/sw.js
+      - name: Carry the Vercel config onto gh-pages
+        # The Vercel project's Root Directory is backend/, which gh-pages does not have, so every
+        # publish started a preview build that failed. This step
+        # puts backend/vercel.json (git.deploymentEnabled gh-pages: false) at the same path there.
+        run: |
+          mkdir -p src/backend
+          cp backend/vercel.json src/backend/vercel.json
       - name: Deploy src/ to gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:

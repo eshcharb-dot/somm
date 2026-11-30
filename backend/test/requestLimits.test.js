@@ -74,6 +74,21 @@ test("only the app's own models are forwarded; anything else gets the default", 
     ["claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-8", "claude-opus-4-8"]);
 }));
 
+test("only the fields the app sends are forwarded (cache_control would raise the input price)", () => withServer(async ({ post }) => {
+  const cache_control = { type: "ephemeral", ttl: "1h" };
+  await post({ messages: [
+    { role: "user", cache_control, content: [
+      { ...image, cache_control, source: { ...image.source, cache_control } },
+      { type: "text", text: "what is this?", cache_control },
+    ] },
+    { role: "assistant", content: "a red", cache_control },
+  ] });
+  assert.deepEqual(forwarded[0].messages, [
+    { role: "user", content: [image, { type: "text", text: "what is this?" }] },
+    { role: "assistant", content: "a red" },
+  ]);
+}));
+
 test("oversized or unexpected input is rejected before it is charged or forwarded", () => withServer(async ({ post, charged }) => {
   const big = "x".repeat(40_001);
   const bad = [
@@ -205,19 +220,4 @@ test("an Authorization header does not give a caller a second daily budget", () 
   assert.doesNotMatch(error, /sign in/i); // nothing to sign in to
   const withBearer = await post({ messages: hello }, { authorization: "Bearer anything" });
   assert.equal(withBearer.status, 429);
-}));
-
-test("only the fields the app sends are forwarded (cache_control would raise the input price)", () => withServer(async ({ post }) => {
-  const cache_control = { type: "ephemeral", ttl: "1h" };
-  await post({ messages: [
-    { role: "user", cache_control, content: [
-      { ...image, cache_control, source: { ...image.source, cache_control } },
-      { type: "text", text: "what is this?", cache_control },
-    ] },
-    { role: "assistant", content: "a red", cache_control },
-  ] });
-  assert.deepEqual(forwarded[0].messages, [
-    { role: "user", content: [image, { type: "text", text: "what is this?" }] },
-    { role: "assistant", content: "a red" },
-  ]);
 }));

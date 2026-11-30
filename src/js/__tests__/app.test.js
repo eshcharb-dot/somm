@@ -25,6 +25,7 @@ function fakeElement() {
 function makeDevice() {
   const store = new Map();
   const copies = [];
+  const sentRatings = []; // what any copy queued for the server
 
   function open() {
     const copy = { reloads: 0 };
@@ -52,7 +53,10 @@ function makeDevice() {
           createElement: fakeElement, activeElement: null, querySelector: page.querySelector,
         },
         location: { reload: () => { copy.reloads++; } },
-        SommDB: { saveMessage() {}, logError() {}, flushRatings() {} },
+        SommDB: {
+          saveMessage() {}, logError() {}, flushRatings() {}, saveProfile() {},
+          saveRating: (wine) => { sentRatings.push(wine.name); },
+        },
       });
 
     // Drawing and the rest of the start-up are not under test.
@@ -97,6 +101,7 @@ function makeDevice() {
 
   return {
     open,
+    sentRatings,
     set: (key, value) => store.set(key, JSON.stringify(value)),
     get: (key) => (store.has(key) ? JSON.parse(store.get(key)) : null),
   };
@@ -252,4 +257,39 @@ test("changes to other storage keys are ignored", () => {
   b.storage.setItem("somm.deviceId", "x");
   assert.equal(a.redrawn.length, 0);
   assert.equal(a.reloads, 0);
+});
+
+// A rating row as srPickCard draws it: tap(r) presses one of its three buttons, and is false
+// once the buttons have been replaced by the confirmation.
+function scanPickRow(copy, scanTs) {
+  const handlers = {};
+  const buttons = ["love", "ok", "no"].map((r) => ({
+    dataset: { r }, addEventListener: (type, fn) => { handlers[r] = fn; },
+  }));
+  const actions = Object.assign(fakeElement(), { setAttribute() {} });
+  const undo = Object.assign(fakeElement(), { addEventListener() {} });
+  const note = Object.assign(fakeElement(), { setAttribute() {} });
+  const parts = { ".wc-actions": actions, ".rated-undo": undo, ".rated": note };
+  actions.querySelector = (sel) => parts[sel];
+  const el = {
+    querySelector: (sel) => parts[sel] || fakeElement(),
+    querySelectorAll: () => buttons,
+  };
+  copy.app.document.querySelectorAll = () => [];
+  copy.app.bindRateButtons(el, CARD, "shelf", copy.app.scanRatingMemo(scanTs, 0));
+  return { tap: (r) => handlers[r](), shown: () => actions.innerHTML };
+}
+
+const SCANS = "somm.lastScans.v1";
+
+test("a scan pick open in both copies is learned once", () => {
+  const { device, a, b } = twoCopies();
+  device.set(SCANS, [{ ts: 7, mode: "shelf", result: { picks: [CARD] } }]);
+  const inA = scanPickRow(a, 7), inB = scanPickRow(b, 7); // both drawn before any rating
+  inA.tap("love");
+  inB.tap("no");
+  assert.equal(device.get(PROFILE).ratingCount, 1);
+  assert.equal(device.get(SCANS)[0].rated[0].rating, "love");
+  assert.equal(device.sentRatings.length, 1);
+  assert.match(inB.shown(), /more like this/);
 });

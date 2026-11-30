@@ -592,11 +592,23 @@ function bindRateButtons(el, wine, context, memo) {
   const group = $(".wc-actions", el);
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", "Rate " + (wine.name || "this wine"));
-  const saved = memo && memo.get();
-  if (saved && state.profile.history.some((h) => h.ts === saved.ts)) {
-    return showRated(el, wine, context, saved, memo);
-  }
+  // This card's rating, if the palate still holds it.
+  const savedRating = () => {
+    const saved = memo && memo.get();
+    return saved && state.profile.history.some((h) => h.ts === saved.ts) ? saved : null;
+  };
+  const saved = savedRating();
+  if (saved) return showRated(el, wine, context, saved, memo);
   $$(".rate", el).forEach((btn) => btn.addEventListener("click", () => {
+    // The other open copy may have rated it since these buttons were drawn.
+    const elsewhere = savedRating();
+    if (elsewhere) {
+      showRated(el, wine, context, elsewhere, memo);
+      const note = $(".rated", el);
+      note.setAttribute("tabindex", "-1");
+      note.focus({ preventScroll: true });
+      return toast("Already rated in your other window");
+    }
     const rating = btn.dataset.r;
     const before = JSON.stringify(state.profile);
     SommProfile.learnFromRating(state.profile, wine, rating, context);

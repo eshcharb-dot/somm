@@ -529,7 +529,10 @@ function parseScanResult(text) {
 const PICK_TEXT_KEYS = ["name", "producer", "region", "grape", "vintage", "label_price",
   "price_verdict", "market_price_note", "shelf_position", "match_reason", "pairing"];
 const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-const textOf = (v) => (typeof v === "string" ? v.trim() : Number.isFinite(v) ? String(v) : "");
+// Half an emoji (a lone surrogate) is removed: encodeURIComponent throws on one, which stopped
+// the card from drawing. With the u flag, whole emoji don't match.
+const textOf = (v) => (typeof v === "string" ? v.replace(/[\uD800-\uDFFF]/gu, "").trim()
+  : Number.isFinite(v) ? String(v) : "");
 
 // The result screen's shape, whatever the model (or an older saved scan) put there: picks
 // without a name are dropped, wrong-typed fields are blanked. Null when nothing is left to show.

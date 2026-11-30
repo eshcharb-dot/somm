@@ -53,6 +53,21 @@ test("historyForModel attaches the image to the newest user turn only", () => {
   assert.match(out[1].content[1].text, /^\[note\]\s{2}new$/);
 });
 
+// ---------- half an emoji in model text ----------
+
+test("chat cards and scan picks lose lone surrogates and keep whole emoji", () => {
+  const names = ["Rioja \ud83c", "Barolo \udf77", "\ud83c", "Rosso \ud83c\udf77"];
+  const expected = ["Rioja", "Barolo", "Rosso \ud83c\udf77"];
+  const chat = SommAI.parseWineCards(names.map((name) => `<wine>${JSON.stringify({ name })}</wine>`).join(""));
+  const scan = SommAI.parseScanResult(
+    `<scan-result>${JSON.stringify({ picks: names.map((name) => ({ name })) })}</scan-result>`);
+  for (const list of [chat.cards, scan.picks]) {
+    const got = Array.from(list, (c) => c.name);
+    assert.deepEqual(got, expected);
+    got.forEach((n) => encodeURIComponent(n));
+  }
+});
+
 // ---------- parseWineCards: <wine>{...}</wine> tags embedded in chat prose ----------
 
 test("parseWineCards extracts a single well-formed card and strips it from prose", () => {

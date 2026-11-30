@@ -130,6 +130,13 @@ function loadSettings() {
 function saveSettings(s) { return persist(SETTINGS_KEY, s); }
 
 // ---- Onboarding: apply quiz answers to a fresh profile ----
+// What a hard no does to the palate numbers.
+function applyNo(p, no) {
+  if (no === "red" || no === "white" || no === "sparkling") p.types[no] = 0;
+  if (no === "sweet") { p.types.dessert = 0; p.dims.sweet = Math.min(p.dims.sweet, .15); }
+  if (no === "oak") p.dims.oak = Math.min(p.dims.oak, .2);
+}
+
 function buildProfileFromQuiz(answers) {
   const p = defaultProfile();
   for (const ans of answers) {
@@ -146,11 +153,7 @@ function buildProfileFromQuiz(answers) {
       }
       if (fx.no) {
         if (!p.nos.includes(fx.no)) p.nos.push(fx.no);
-        if (fx.no === "red") p.types.red = 0;
-        if (fx.no === "white") p.types.white = 0;
-        if (fx.no === "sparkling") p.types.sparkling = 0;
-        if (fx.no === "sweet") { p.types.dessert = 0; p.dims.sweet = Math.min(p.dims.sweet, .15); }
-        if (fx.no === "oak") p.dims.oak = Math.min(p.dims.oak, .2);
+        applyNo(p, fx.no);
       }
     }
   }
@@ -158,19 +161,34 @@ function buildProfileFromQuiz(answers) {
   return p;
 }
 
+// A retaken quiz is a new starting point, not a clean slate: the saved ratings are learned
+// again on top of it, oldest first, then the new hard nos are applied. Name, journal, grapes
+// and regions stay. Ratings older than the saved history no longer count towards the palate.
+function retakeQuiz(p, answers) {
+  const quiz = buildProfileFromQuiz(answers);
+  const { experience, dims, types, adventure, budget, nos } = quiz;
+  const next = { ...p, experience, dims, types, adventure, budget, nos, onboarded: true };
+  const earlier = Math.max(0, p.ratingCount - p.history.length);
+  p.history.slice().reverse().forEach((h, i) => learnPalate(next, h, h.rating, earlier + i));
+  next.nos.forEach((no) => applyNo(next, no));
+  return next;
+}
+
 // ---- Learning loop ----
 // rating: "love" (+1) | "ok" (+0.25) | "no" (-1)
 const RATING_VALUE = { love: 1, ok: 0.25, no: -1 };
 
-function learnFromRating(p, wine, rating, context) {
+// What one rating does to the palate numbers (dims and type affinity). `seen` is how many
+// ratings came before it.
+function learnPalate(p, wine, rating, seen) {
   const r = RATING_VALUE[rating] ?? 0;
   // Decaying learning rate: fast first impressions, stable veteran palate.
-  const lr = 0.30 / (1 + p.ratingCount * 0.08);
+  const lr = 0.30 / (1 + seen * 0.08);
 
   if (wine.attrs) {
     for (const k of DIM_KEYS) {
       const a = wine.attrs[k];
-      if (typeof a !== "number") continue;
+      if (typeof a !== "number" || !(a >= 0 && a <= 1)) continue;
       if (r > 0) {
         p.dims[k] = clamp01(p.dims[k] + lr * r * (a - p.dims[k]));
       } else {
@@ -180,9 +198,14 @@ function learnFromRating(p, wine, rating, context) {
       }
     }
   }
-  if (wine.type && p.types[wine.type] !== undefined) {
+  if (TYPE_KEYS.includes(wine.type)) {
     p.types[wine.type] = clamp01(p.types[wine.type] + lr * r * 0.8);
   }
+}
+
+function learnFromRating(p, wine, rating, context) {
+  const r = RATING_VALUE[rating] ?? 0;
+  learnPalate(p, wine, rating, p.ratingCount);
   if (wine.grape) p.grapes[wine.grape] = (p.grapes[wine.grape] || 0) + r;
   if (wine.region) {
     const regionKey = String(wine.region).split(",")[0].trim();
@@ -329,6 +352,6 @@ function profileForPrompt(p) {
 const SommProfile = {
   DIM_KEYS, TYPE_KEYS, DIM_LABELS, TYPE_LABELS,
   loadProfile, saveProfile, loadSettings, saveSettings, onSaveFailed,
-  defaultProfile, buildProfileFromQuiz, learnFromRating,
+  defaultProfile, buildProfileFromQuiz, retakeQuiz, learnFromRating,
   confidencePct, recommend, extractFoodTags, profileForPrompt, wineAllowed, matchPct, scoreWine,
 };

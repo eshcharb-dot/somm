@@ -243,3 +243,44 @@ test("saving to a blocked storage reports failure instead of throwing", () => {
   assert.equal(P.saveSettings({ currency: "$" }), false);
   assert.equal(told, 2);
 });
+
+const BOLD_RED = {
+  name: "Big Red", region: "Napa, USA", grape: "Cabernet", type: "red",
+  attrs: { body: 0.9, sweet: 0.05, acid: 0.5, tannin: 0.95, fruit: 0.6, oak: 0.8 },
+};
+
+test("retaking the quiz keeps what the ratings taught", () => {
+  const answers = [{ dims: { acid: 0.1 }, types: { white: 0.2 } }];
+  const p = SommProfile.buildProfileFromQuiz(answers);
+  p.name = "Sam";
+  for (let i = 0; i < 12; i++) SommProfile.learnFromRating(p, BOLD_RED, i % 4 === 3 ? "ok" : "love", "store");
+  const next = SommProfile.retakeQuiz(p, answers);
+  // Same answers, same ratings: the palate comes out exactly where it was.
+  for (const k of SommProfile.DIM_KEYS) assert.equal(next.dims[k], p.dims[k], k);
+  for (const k of SommProfile.TYPE_KEYS) assert.equal(next.types[k], p.types[k], k);
+  assert.equal(next.name, "Sam");
+  assert.equal(next.ratingCount, 12);
+  assert.equal(next.history.length, 12);
+  assert.equal(next.grapes.Cabernet, p.grapes.Cabernet);
+});
+
+test("retaking the quiz moves the starting point and lets a new hard no win over old ratings", () => {
+  const p = SommProfile.buildProfileFromQuiz([]);
+  const sweet = { name: "Sticky", type: "dessert", attrs: { ...BOLD_RED.attrs, sweet: 0.9, oak: 0.9 } };
+  for (let i = 0; i < 6; i++) SommProfile.learnFromRating(p, sweet, "love", "store");
+  const next = SommProfile.retakeQuiz(p, [{ dims: { acid: 0.2 } }, { no: "sweet" }, { no: "oak" }]);
+  assert.ok(next.dims.acid > SommProfile.retakeQuiz(p, []).dims.acid);
+  assert.equal(next.types.dessert, 0);
+  assert.ok(next.dims.sweet <= 0.15);
+  assert.ok(next.dims.oak <= 0.2);
+});
+
+test("retaking the quiz skips unusable values in old ratings", () => {
+  const p = SommProfile.buildProfileFromQuiz([]);
+  p.ratingCount = 1;
+  p.history = [{ name: "Old", rating: "love", type: "constructor", attrs: { fruit: 7, body: "x" } }];
+  const next = SommProfile.retakeQuiz(p, []);
+  const fresh = SommProfile.buildProfileFromQuiz([]);
+  for (const k of SommProfile.DIM_KEYS) assert.equal(next.dims[k], fresh.dims[k], k);
+  assert.deepEqual(Object.keys(next.types), Object.keys(fresh.types));
+});

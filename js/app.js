@@ -383,25 +383,13 @@ function renderQuizStep() {
 
 function finishOnboarding() {
   const name = state.profile.name;
-  const existing = state.profile;
-  const quizProfile = SommProfile.buildProfileFromQuiz(state.quizAnswers);
-  // Merge the quiz-derived taste signals into the EXISTING profile instead of replacing it
-  // wholesale — redoing onboarding must not wipe ratingCount/history/grapes/regions, which is
-  // exactly what the "Redo onboarding" confirm() copy promises ("Your journal and ratings are
-  // kept"). Only the quiz-driven fields (dims/types/adventure/budget/experience/nos) are reset;
-  // everything learned from actual ratings survives.
-  state.profile = {
-    ...existing,
-    name,
-    experience: quizProfile.experience,
-    dims: quizProfile.dims,
-    types: quizProfile.types,
-    adventure: quizProfile.adventure,
-    budget: quizProfile.budget,
-    nos: quizProfile.nos,
-    onboarded: true,
-  };
+  // Also the "Redo onboarding" path: what the ratings taught has to survive it, as that
+  // dialog promises — see retakeQuiz.
+  state.profile = SommProfile.retakeQuiz(state.profile, state.quizAnswers);
   SommProfile.saveProfile(state.profile);
+  // An Undo from before would put the old palate back, and Tonight's cards were picked for it.
+  lastRating = null;
+  $("#tonight-results").innerHTML = "";
 
   const wrap = $("#quiz");
   const p = state.profile;
@@ -556,7 +544,7 @@ let ratedSeq = 0; // unique ids tying each Undo button to its confirmation text
 let lastRating = null; // { ts, before, queuedId }
 // What learnFromRating changes. Name, budget etc. may have been edited since: leave them.
 const LEARNED_KEYS = ["dims", "types", "grapes", "regions", "ratingCount", "history"];
-// A rating's ts is also its history entry's, so a retaken quiz forgets it.
+// A rating's ts is also its history entry's. A retaken quiz clears lastRating.
 const canUndo = (ts) => !!lastRating && lastRating.ts === ts &&
   !!state.profile.history[0] && state.profile.history[0].ts === ts;
 

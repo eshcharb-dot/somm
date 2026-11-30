@@ -178,6 +178,33 @@ test("retrying after the other copy chatted sends the failed question last", asy
   assert.equal(saved(), BOTH_TURNS);
 });
 
+test("a chat save from the other copy leaves tap to retry in place", async () => {
+  const { a, b, saved } = twoCopies();
+  await a.ask("slow q").drop();
+  await b.ask("fast q").reply("fast reply");
+  const failed = a.state.chat.find((m) => m.text === "⚠️ dropped");
+  assert.equal(failed.retry, true);
+
+  a.app.retryVeraMessage(failed);
+  a.ai.answer("slow reply");
+  await new Promise(setImmediate);
+  assert.equal(saved(), "card msg | fast q | fast reply | slow q | slow reply");
+});
+
+test("an error being retried is not brought back by the other copy's save", async () => {
+  const { a, b, saved } = twoCopies();
+  await a.ask("slow q").drop();
+  await b.ask("fast q").reply("fast reply");
+  a.app.retryVeraMessage(a.state.chat.find((m) => m.text === "⚠️ dropped"));
+  const { answer } = a.ai;
+  await b.ask("third q").reply("third reply");
+  answer("slow reply");
+  await new Promise(setImmediate);
+  const want = "card msg | fast q | fast reply | third q | third reply | slow q | slow reply";
+  assert.equal(saved(), want);
+  assert.equal(b.texts(), want);
+});
+
 test("a profile change in the other copy is not written over from here", () => {
   const { device, a, b } = twoCopies();
   b.state.profile.name = "Noa";

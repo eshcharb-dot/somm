@@ -17,6 +17,7 @@ const state = {
   busy: false,
   typingEl: null,            // the typing-dots bubble while a reply is pending, so re-renders keep it
   pendingQuestion: null,     // the question awaiting a reply; a new one may not be saved yet
+  retryingId: null,          // the error bubble being retried; another copy may still have it saved
   scanAbortToken: 0,         // bumped whenever the user backs out of an in-flight scan (see
                               // runScanAnalysis/closeScanResultScreen) so a late-arriving
                               // result doesn't reopen a screen the user already left.
@@ -143,7 +144,11 @@ function bindOtherCopies() {
     } else if (e.key === SETTINGS_KEY) {
       state.settings = SommProfile.loadSettings();
     } else if (e.key === CHAT_KEY) {
+      // "Tap to retry" lives only in memory (see saveChat): carry it over to the reloaded chat.
+      const retries = new Map(state.chat.filter((m) => m.retry).map((m) => [m.id, m]));
       loadChat();
+      state.chat = state.chat.map((m) => retries.get(m.id) || m);
+      if (state.retryingId) state.chat = state.chat.filter((m) => m.id !== state.retryingId);
       // Keep a question still waiting for its reply, unless the other copy's save already has it.
       // Merging now means a save made here before the reply lands doesn't undo the other copy's.
       const q = state.pendingQuestion;
@@ -1325,6 +1330,7 @@ function retryVeraMessage(failedMsg) {
   if (veraIsBusy()) return;
   const idx = state.chat.indexOf(failedMsg);
   if (idx !== -1) state.chat.splice(idx, 1);
+  state.retryingId = failedMsg.id;
   renderChat();
   // Retrying an older failure must send the chat as it stood then, ending on that question.
   requestVeraReply(failedMsg.retryText, failedMsg.retryImage, idx === -1 ? undefined : idx);
@@ -1404,6 +1410,7 @@ async function requestVeraReply(text, image, upTo) {
     const canRetry = !!err.retryable;
     SommDB.logError("client", `chat:${mode}`, err);
     state.chat.push({
+      id: Date.now() + Math.random(),
       role: "assistant",
       text: `⚠️ ${err.message}`,
       retry: canRetry ? true : null,
@@ -1423,6 +1430,7 @@ async function requestVeraReply(text, image, upTo) {
     const at = q ? state.chat.findIndex((m) => m.id === q.id) : -1;
     if (at !== -1) state.chat.splice(-1, 0, ...state.chat.splice(at, 1));
     state.pendingQuestion = null;
+    state.retryingId = null;
     saveChat();
     renderChat();
     scrollChat();

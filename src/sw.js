@@ -37,11 +37,14 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
-// Drop old caches on activate.
+// Drop this app's old caches on activate. Cache storage is shared by every site on the origin,
+// so only names starting "somm-" are ours to delete.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys.filter((k) => k.startsWith("somm-") && k !== CACHE_NAME).map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();

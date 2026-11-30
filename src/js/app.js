@@ -16,6 +16,7 @@ const state = {
   pendingImage: null,        // {b64, mediaType, dataUrl, scanMode}
   busy: false,
   typingEl: null,            // the typing-dots bubble while a reply is pending, so re-renders keep it
+  chatChangedElsewhere: false, // another open copy saved the chat while this one awaited a reply
   scanAbortToken: 0,         // bumped whenever the user backs out of an in-flight scan (see
                               // runScanAnalysis/closeScanResultScreen) so a late-arriving
                               // result doesn't reopen a screen the user already left.
@@ -118,8 +119,39 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   bindGlobal();
   bindBackButton();
+  bindOtherCopies();
   bindAppUpdates();
 });
+
+// ============================== OTHER OPEN COPIES ==============================
+// A browser tab and the installed app share storage but not memory. Take in what the other copy
+// saves, or the next save here would write over its ratings, budget and chat.
+function bindOtherCopies() {
+  window.addEventListener("storage", (e) => {
+    // Erased in the other copy: start over, so nothing held here gets written back.
+    if (e.key === null || (e.key === PROFILE_KEY && e.newValue === null)) return location.reload();
+    if (e.key === PROFILE_KEY) {
+      const { name, ageConfirmed } = state.profile;
+      state.profile = SommProfile.loadProfile();
+      lastRating = null; // undoing now could also undo what the other copy changed
+      if (!$("#screen-onboarding").hidden) {
+        // Keep what was just entered here; redrawing would lose the quiz step.
+        state.profile.name = name || state.profile.name;
+        state.profile.ageConfirmed = ageConfirmed || state.profile.ageConfirmed;
+        return;
+      }
+    } else if (e.key === SETTINGS_KEY) {
+      state.settings = SommProfile.loadSettings();
+    } else if (e.key === CHAT_KEY) {
+      // A pending reply belongs to the chat in memory: it is merged in when it lands.
+      if (state.busy) { state.chatChangedElsewhere = true; return; }
+      loadChat();
+    } else if (e.key !== LAST_SCANS_KEY) {
+      return;
+    }
+    if (!$("#screen-main").hidden) switchTab(state.tab, true);
+  });
+}
 
 // ============================== APP UPDATES ==============================
 // The service worker serves the page from its cache, so the first open after a deploy runs the
@@ -1314,6 +1346,7 @@ async function requestVeraReply(text, image, upTo) {
   // message came from a starter chip or scan handoff where they never touched the keyboard.
   const inputWasFocused = document.activeElement === $("#chat-input");
   const mode = state.chatMode; // the user may switch chips before the reply lands
+  const newQuestion = upTo === undefined ? state.chat[state.chat.length - 1] : null; // not saved yet
   const typing = document.createElement("div");
   typing.className = "msg assistant typing";
   typing.innerHTML = `<div class="vera-avatar sm">V</div><div class="bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>`;
@@ -1381,6 +1414,14 @@ async function requestVeraReply(text, image, upTo) {
     if (inputWasFocused) $("#chat-input").focus();
     state.busy = false;
     state.typingEl = null;
+    if (state.chatChangedElsewhere) {
+      // Add this exchange to the chat as the other copy left it.
+      const reply = state.chat[state.chat.length - 1];
+      loadChat();
+      if (newQuestion) state.chat.push(newQuestion);
+      state.chat.push(reply);
+      state.chatChangedElsewhere = false;
+    }
     saveChat();
     renderChat();
     scrollChat();

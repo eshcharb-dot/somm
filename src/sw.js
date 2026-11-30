@@ -13,6 +13,7 @@ const CACHE_NAME = "somm-__BUILD_ID__";
 
 const STATIC_ASSETS = [
   "/somm/",
+  "/somm/privacy.html",
   "/somm/css/app.css",
   "/somm/js/data.js",
   "/somm/js/profile.js",

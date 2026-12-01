@@ -16,6 +16,8 @@ const state = {
   pendingImage: null,        // {b64, mediaType, dataUrl, scanMode}
   busy: false,
   typingEl: null,            // the typing-dots bubble while a reply is pending, so re-renders keep it
+  pendingQuestion: null,     // the question awaiting a reply; a new one may not be saved yet
+  retryingId: null,          // the error bubble being retried; another copy may still have it saved
   scanAbortToken: 0,         // bumped whenever the user backs out of an in-flight scan (see
                               // runScanAnalysis/closeScanResultScreen) so a late-arriving
                               // result doesn't reopen a screen the user already left.
@@ -118,8 +120,45 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   bindGlobal();
   bindBackButton();
+  bindOtherCopies();
   bindAppUpdates();
 });
+
+// ============================== OTHER OPEN COPIES ==============================
+// A browser tab and the installed app share storage but not memory. Take in what the other copy
+// saves, or the next save here would write over its ratings, budget and chat.
+function bindOtherCopies() {
+  window.addEventListener("storage", (e) => {
+    // Erased in the other copy: start over, so nothing held here gets written back.
+    if (e.key === null || (e.key === PROFILE_KEY && e.newValue === null)) return location.reload();
+    if (e.key === PROFILE_KEY) {
+      const { name, ageConfirmed } = state.profile;
+      state.profile = SommProfile.loadProfile();
+      lastRating = null; // undoing now could also undo what the other copy changed
+      if (!$("#screen-onboarding").hidden) {
+        // Keep what was just entered here; redrawing would lose the quiz step.
+        state.profile.name = name || state.profile.name;
+        state.profile.ageConfirmed = ageConfirmed || state.profile.ageConfirmed;
+        return;
+      }
+    } else if (e.key === SETTINGS_KEY) {
+      state.settings = SommProfile.loadSettings();
+    } else if (e.key === CHAT_KEY) {
+      // "Tap to retry" lives only in memory (see saveChat): carry it over to the reloaded chat.
+      const retries = new Map(state.chat.filter((m) => m.retry).map((m) => [m.id, m]));
+      loadChat();
+      state.chat = state.chat.map((m) => retries.get(m.id) || m);
+      if (state.retryingId) state.chat = state.chat.filter((m) => m.id !== state.retryingId);
+      // Keep a question still waiting for its reply, unless the other copy's save already has it.
+      // Merging now means a save made here before the reply lands doesn't undo the other copy's.
+      const q = state.pendingQuestion;
+      if (q && !state.chat.some((m) => m.id === q.id)) state.chat.push(q);
+    } else if (e.key !== LAST_SCANS_KEY) {
+      return;
+    }
+    if (!$("#screen-main").hidden) switchTab(state.tab, true);
+  });
+}
 
 // ============================== APP UPDATES ==============================
 // The service worker serves the page from its cache, so the first open after a deploy runs the
@@ -553,11 +592,23 @@ function bindRateButtons(el, wine, context, memo) {
   const group = $(".wc-actions", el);
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", "Rate " + (wine.name || "this wine"));
-  const saved = memo && memo.get();
-  if (saved && state.profile.history.some((h) => h.ts === saved.ts)) {
-    return showRated(el, wine, context, saved, memo);
-  }
+  // This card's rating, if the palate still holds it.
+  const savedRating = () => {
+    const saved = memo && memo.get();
+    return saved && state.profile.history.some((h) => h.ts === saved.ts) ? saved : null;
+  };
+  const saved = savedRating();
+  if (saved) return showRated(el, wine, context, saved, memo);
   $$(".rate", el).forEach((btn) => btn.addEventListener("click", () => {
+    // The other open copy may have rated it since these buttons were drawn.
+    const elsewhere = savedRating();
+    if (elsewhere) {
+      showRated(el, wine, context, elsewhere, memo);
+      const note = $(".rated", el);
+      note.setAttribute("tabindex", "-1");
+      note.focus({ preventScroll: true });
+      return toast("Already rated in your other window");
+    }
     const rating = btn.dataset.r;
     const before = JSON.stringify(state.profile);
     SommProfile.learnFromRating(state.profile, wine, rating, context);
@@ -1291,6 +1342,7 @@ function retryVeraMessage(failedMsg) {
   if (veraIsBusy()) return;
   const idx = state.chat.indexOf(failedMsg);
   if (idx !== -1) state.chat.splice(idx, 1);
+  state.retryingId = failedMsg.id;
   renderChat();
   // Retrying an older failure must send the chat as it stood then, ending on that question.
   requestVeraReply(failedMsg.retryText, failedMsg.retryImage, idx === -1 ? undefined : idx);
@@ -1298,7 +1350,8 @@ function retryVeraMessage(failedMsg) {
 
 async function sendToVera(text, image) {
   if (state.busy) return;
-  const userMsg = { role: "user", text, dataUrl: image ? image.dataUrl : null };
+  // the id lets a chat reloaded from another copy's save be checked for this question
+  const userMsg = { id: Date.now() + Math.random(), role: "user", text, dataUrl: image ? image.dataUrl : null };
   state.chat.push(userMsg);
   SommDB.saveMessage("user", text, state.chatMode);
   renderChat();
@@ -1314,6 +1367,8 @@ async function requestVeraReply(text, image, upTo) {
   // message came from a starter chip or scan handoff where they never touched the keyboard.
   const inputWasFocused = document.activeElement === $("#chat-input");
   const mode = state.chatMode; // the user may switch chips before the reply lands
+  const asked = state.chat[(upTo === undefined ? state.chat.length : upTo) - 1];
+  state.pendingQuestion = asked && asked.id ? asked : null;
   const typing = document.createElement("div");
   typing.className = "msg assistant typing";
   typing.innerHTML = `<div class="vera-avatar sm">V</div><div class="bubble"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span></div>`;
@@ -1367,6 +1422,7 @@ async function requestVeraReply(text, image, upTo) {
     const canRetry = !!err.retryable;
     SommDB.logError("client", `chat:${mode}`, err);
     state.chat.push({
+      id: Date.now() + Math.random(),
       role: "assistant",
       text: `⚠️ ${err.message}`,
       retry: canRetry ? true : null,
@@ -1381,6 +1437,12 @@ async function requestVeraReply(text, image, upTo) {
     if (inputWasFocused) $("#chat-input").focus();
     state.busy = false;
     state.typingEl = null;
+    // If another copy's turns landed in between, put the question back next to its reply.
+    const q = state.pendingQuestion;
+    const at = q ? state.chat.findIndex((m) => m.id === q.id) : -1;
+    if (at !== -1) state.chat.splice(-1, 0, ...state.chat.splice(at, 1));
+    state.pendingQuestion = null;
+    state.retryingId = null;
     saveChat();
     renderChat();
     scrollChat();

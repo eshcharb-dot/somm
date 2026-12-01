@@ -9,10 +9,11 @@
 // live when they first installed the PWA, no matter how many fixes ship after that. If you
 // ever see the literal token below in production, the stamp step didn't run — treat that as a
 // deploy bug, not a working cache name.
-const CACHE_NAME = "somm-3d1999772aa3a14aee3940a89fcc8069c330dc6c";
+const CACHE_NAME = "somm-df6254dd09336c4a177f1af273aa727e38c4dfc7";
 
 const STATIC_ASSETS = [
   "/somm/",
+  "/somm/privacy.html",
   "/somm/css/app.css",
   "/somm/js/data.js",
   "/somm/js/profile.js",
@@ -36,11 +37,14 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
-// Drop old caches on activate.
+// Drop this app's old caches on activate. Cache storage is shared by every site on the origin,
+// so only names starting "somm-" are ours to delete.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys.filter((k) => k.startsWith("somm-") && k !== CACHE_NAME).map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();

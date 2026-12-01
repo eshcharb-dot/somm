@@ -29,12 +29,14 @@ const EXPORT_NAME = {
   "profile.js": "SommProfile",
   "ai.js": "SommAI",
   "db.js": "SommDB",
+  "app.js": "state",
 };
 
 // Runs one or more files (relative to src/js/) in a single shared sandbox context — later
 // files can see globals defined by earlier ones (e.g. ai.js reads SommProfile, profile.js
 // reads SOMM_DATA) exactly like real <script> tag load order — and returns an object exposing
-// each file's export by name (e.g. { SommProfile, SommAI }).
+// each file's export by name (e.g. { SommProfile, SommAI }), plus the sandbox itself, which
+// holds the top-level functions of files like app.js.
 //
 // Note: every source file starts with "use strict", so its top-level `const`/`let` never
 // become own properties of the sandbox/global object (that's true of strict *and* sloppy
@@ -48,6 +50,7 @@ function loadFiles(relPaths, extraGlobals) {
     window: { location: { hostname: "test" } },
     fetch: () => Promise.reject(new Error("fetch() not stubbed in this test")),
     AbortController,
+    TextEncoder,
     setTimeout,
     clearTimeout,
     ...(extraGlobals || {}),
@@ -60,7 +63,7 @@ function loadFiles(relPaths, extraGlobals) {
     const name = EXPORT_NAME[relPath];
     if (name) exported[name] = vm.runInContext(name, sandbox);
   }
-  return exported;
+  return { ...exported, sandbox };
 }
 
 module.exports = { loadFiles, makeLocalStorage };

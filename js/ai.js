@@ -153,21 +153,27 @@ function retryable(message) {
   return Object.assign(new Error(message), { retryable: true });
 }
 
-// The backend refuses requests with more text than this (MAX_TEXT_CHARS in backend/server.js).
+// The backend refuses requests with more text than this, in characters or in UTF-8 bytes (the
+// same two constants in backend/server.js).
 const MAX_TEXT_CHARS = 40_000;
+const MAX_TEXT_BYTES = 80_000;
 
-function textLength(content) {
-  if (typeof content === "string") return content.length;
-  return (content || []).reduce((n, b) => n + (b.type === "text" ? b.text.length : 0), 0);
+// A message's (or the system prompt's) text as [characters, bytes].
+function textSize(content) {
+  const text = typeof content === "string" ? content
+    : (content || []).map((b) => (b.type === "text" ? b.text : "")).join("");
+  return [text.length, new TextEncoder().encode(text).length];
 }
 
 // A long chat can outgrow that limit, and every later message would then be refused: leave out
 // the oldest turns until the rest fits beside the system prompt. The newest turn always goes.
 function fitToTextLimit(messages, system) {
-  let total = (system || "").length + messages.reduce((n, m) => n + textLength(m.content), 0);
+  const sizes = messages.map((m) => textSize(m.content));
+  let [chars, bytes] = sizes.reduce(([c, b], [mc, mb]) => [c + mc, b + mb], textSize(system || ""));
   let from = 0;
-  while (total > MAX_TEXT_CHARS && from < messages.length - 1) {
-    total -= textLength(messages[from++].content);
+  while ((chars > MAX_TEXT_CHARS || bytes > MAX_TEXT_BYTES) && from < messages.length - 1) {
+    chars -= sizes[from][0];
+    bytes -= sizes[from++][1];
   }
   return messages.slice(from);
 }
@@ -523,7 +529,10 @@ function parseScanResult(text) {
 const PICK_TEXT_KEYS = ["name", "producer", "region", "grape", "vintage", "label_price",
   "price_verdict", "market_price_note", "shelf_position", "match_reason", "pairing"];
 const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-const textOf = (v) => (typeof v === "string" ? v.trim() : Number.isFinite(v) ? String(v) : "");
+// Half an emoji (a lone surrogate) is removed: encodeURIComponent throws on one, which stopped
+// the card from drawing. With the u flag, whole emoji don't match.
+const textOf = (v) => (typeof v === "string" ? v.replace(/[\uD800-\uDFFF]/gu, "").trim()
+  : Number.isFinite(v) ? String(v) : "");
 
 // The result screen's shape, whatever the model (or an older saved scan) put there: picks
 // without a name are dropped, wrong-typed fields are blanked. Null when nothing is left to show.

@@ -53,6 +53,21 @@ test("historyForModel attaches the image to the newest user turn only", () => {
   assert.match(out[1].content[1].text, /^\[note\]\s{2}new$/);
 });
 
+// ---------- half an emoji in model text ----------
+
+test("chat cards and scan picks lose lone surrogates and keep whole emoji", () => {
+  const names = ["Rioja \ud83c", "Barolo \udf77", "\ud83c", "Rosso \ud83c\udf77"];
+  const expected = ["Rioja", "Barolo", "Rosso \ud83c\udf77"];
+  const chat = SommAI.parseWineCards(names.map((name) => `<wine>${JSON.stringify({ name })}</wine>`).join(""));
+  const scan = SommAI.parseScanResult(
+    `<scan-result>${JSON.stringify({ picks: names.map((name) => ({ name })) })}</scan-result>`);
+  for (const list of [chat.cards, scan.picks]) {
+    const got = Array.from(list, (c) => c.name);
+    assert.deepEqual(got, expected);
+    got.forEach((n) => encodeURIComponent(n));
+  }
+});
+
 // ---------- parseWineCards: <wine>{...}</wine> tags embedded in chat prose ----------
 
 test("parseWineCards extracts a single well-formed card and strips it from prose", () => {
@@ -436,6 +451,17 @@ test("callAI drops only as many of the oldest turns as the text limit requires",
   assert.equal(body.system, system);
   const chars = body.system.length + body.messages.reduce((n, m) => n + m.content.length, 0);
   assert.ok(chars <= BACKEND_TEXT_LIMIT);
+});
+
+test("callAI also keeps a chat of 3-byte characters under the backend's byte limit", async () => {
+  const limit = Number(/const MAX_TEXT_BYTES = ([\d_]+);/.exec(SERVER_JS)[1].replaceAll("_", ""));
+  const system = "s".repeat(5000);
+  const messages = longChat(3000).map((m) => ({ ...m, content: m.content.replaceAll(".", "酒") }));
+  const body = await sentBody({ messages, system });
+  const bytes = (s) => Buffer.byteLength(s);
+  const sent = bytes(body.system) + body.messages.reduce((n, m) => n + bytes(m.content), 0);
+  assert.ok(sent <= limit);
+  assert.deepEqual(turnNumbers(body.messages), [4, 5, 6, 7, 8, 9, 10, 11]);
 });
 
 test("callAI counts the text beside a photo and always sends the newest turn", async () => {
